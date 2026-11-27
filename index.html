@@ -67,8 +67,8 @@
     <!-- FIREBASE MODULAR V9 CDN WITH BULLETPROOF PERMISSION FALLBACK -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getAuth, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-        import { getFirestore, collection, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getFirestore, collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, getDocs, runTransaction, query, where, limit } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
         const firebaseConfig = {
   apiKey: "AIzaSyA52DKF5OTo9jhzTV4JKO6WMdibbnK0D0s",
@@ -89,17 +89,20 @@
                 window.db = getFirestore(app);
                 window.signInWithEmailAndPassword = signInWithEmailAndPassword;
                 window.signOut = signOut;
+                window.onAuthStateChanged = onAuthStateChanged;
                 window.doc = doc;
                 window.getDoc = getDoc;
                 window.setDoc = setDoc;
-                window.updateDoc = updateDoc;
                 window.deleteDoc = deleteDoc;
                 window.collection = collection;
                 window.onSnapshot = onSnapshot;
                 window.getDocs = getDocs;
+                window.runTransaction = runTransaction;
+                window.query = query;
+                window.where = where;
+                window.limit = limit;
             } catch (e) {
                 console.warn("Firebase Init Error:", e);
-                window.is_preview = false;
             }
         }
     </script>
@@ -152,8 +155,8 @@
                             <span id="loginWaveBadge" class="bg-[#2D7B64] text-white border-none text-xs font-bold px-4 py-2 rounded-full uppercase tracking-wider">
                                 Gelombang 1 T.A. 2027/2028 (1 Agu 2026 - 2 Nov 2026)
                             </span>
-                            <span class="bg-amber-400/20 text-amber-300 border border-amber-400/30 text-xs font-bold px-4 py-2 rounded-full">
-                                Sisa Kuota: <span id="loginQuotaCount">102</span> Siswa
+                            <span id="loginQuotaBadge" class="bg-amber-400/20 text-amber-300 border border-amber-400/30 text-xs font-bold px-4 py-2 rounded-full">
+                                Sisa Kuota: 102 Siswa
                             </span>
                         </div>
 
@@ -323,7 +326,7 @@
                             Gelombang 1 T.A. 2027/2028 (1 Agu 2026 - 2 Nov 2026)
                         </span>
                         <span id="userQuotaBadge" class="bg-amber-500/20 text-amber-200 border border-amber-400/30 text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1">
-                            <i data-lucide="users" class="w-3.5 h-3.5"></i> Sisa Kuota: <span id="userQuotaRemaining">102</span> / <span id="userQuotaTotal">120</span> Murid
+                            <i data-lucide="users" class="w-3.5 h-3.5"></i> <span id="userQuotaText">Sisa Kuota: 102 / 120 Murid</span>
                         </span>
                     </div>
                     <h2 id="userWelcomeGreeting" class="text-lg sm:text-2xl font-black leading-snug break-words">Selamat Datang, Bapak/Ibu Wali Murid!</h2>
@@ -384,10 +387,10 @@
                                 </div>
                                 <div>
                                     <h3 class="font-bold text-slate-900">Biaya Pendaftaran</h3>
-                                    <p class="text-xs text-slate-500">Gelombang 1 T.A. 2027/2028</p>
+                                    <p id="userPaymentWaveLabel" class="text-xs text-slate-500">Gelombang 1 T.A. 2027/2028</p>
                                 </div>
                             </div>
-                            <span class="text-lg font-black text-emerald-700">Rp 200.000</span>
+                            <span id="userPaymentFee" class="text-lg font-black text-emerald-700">Rp 200.000</span>
                         </div>
 
                         <!-- Payment Transfer Info -->
@@ -407,11 +410,14 @@
 
                         <!-- Upload Proof Box -->
                         <div id="paymentUploadBox" class="space-y-4">
+                            <div id="paymentRejectedNotice" class="hidden p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 font-semibold">
+                                Pembayaran sebelumnya ditolak oleh Admin. Silakan unggah ulang bukti transfer yang valid.
+                            </div>
                             <label class="block text-xs font-bold text-slate-700 uppercase">Upload Bukti Transfer (JPG/PNG/PDF):</label>
                             <div class="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center hover:border-emerald-500 transition-colors bg-slate-50 hover:bg-emerald-50/50 cursor-pointer" onclick="document.getElementById('filePaymentProof').click()">
                                 <i data-lucide="upload-cloud" class="w-8 h-8 mx-auto text-emerald-600 mb-2"></i>
                                 <p class="text-xs font-medium text-slate-700">Klik untuk upload bukti pembayaran</p>
-                                <p class="text-[10px] text-slate-400 mt-1">Maksimal file 800KB</p>
+                                <p class="text-[10px] text-slate-400 mt-1">Gambar otomatis dikompres; PDF maks. 220KB</p>
                                 <input type="file" id="filePaymentProof" class="hidden" accept="image/*,.pdf" onchange="handlePaymentProofUpload(event)">
                             </div>
                         </div>
@@ -499,7 +505,7 @@
                             </div>
                             <h3 class="text-xl font-bold">Formulir Masih Terkunci</h3>
                             <p class="text-xs text-slate-200 mt-2 max-w-md">
-                                Silakan Lakukan Pembayaran Biaya Pendaftaran sebesar <span class="text-amber-300 font-bold">Rp 200.000</span> dan upload bukti transfer di menu sebelah kiri. Formulir akan otomatis terbuka setelah diverifikasi oleh Admin.
+                                Silakan Lakukan Pembayaran Biaya Pendaftaran sebesar <span id="lockOverlayFee" class="text-amber-300 font-bold">Rp 200.000</span> dan upload bukti transfer di menu sebelah kiri. Formulir akan otomatis terbuka setelah diverifikasi oleh Admin.
                             </p>
                             <button id="demoUnlockBtn" onclick="demoUnlockForm()" class="mt-5 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-900 rounded-xl text-xs font-bold transition flex items-center gap-2">
                                 🚀 Simulasi: ACC Pembayaran Instan (Bypass Demo)
@@ -525,39 +531,39 @@
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">NIK (Nomor Induk Kependudukan) *</label>
-                                        <input type="text" id="inputNik" required value="6371011405190002" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                        <input type="text" id="inputNik" required placeholder="16 digit NIK siswa" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap *</label>
-                                        <input type="text" id="inputNamaLengkap" required value="Muhammad Rayyan Al-Fatih" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                        <input type="text" id="inputNamaLengkap" required placeholder="Nama lengkap sesuai akta" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Panggilan</label>
-                                        <input type="text" id="inputNamaPanggilan" value="Rayyan" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                        <input type="text" id="inputNamaPanggilan" placeholder="Nama panggilan" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Jenis Kelamin *</label>
                                         <select id="inputJenisKelamin" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
-                                            <option value="Laki-laki" selected>Laki-laki</option>
+                                            <option value="Laki-laki">Laki-laki</option>
                                             <option value="Perempuan">Perempuan</option>
                                         </select>
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Tempat Lahir *</label>
-                                        <input type="text" id="inputTempatLahir" required value="Banjarmasin" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                        <input type="text" id="inputTempatLahir" required placeholder="Contoh: Banjarmasin" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Lahir *</label>
-                                        <input type="date" id="inputTglLahir" required value="2019-05-14" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                        <input type="date" id="inputTglLahir" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Sekolah Asal (TK / RA / PAUD) *</label>
-                                        <input type="text" id="inputSekolahAsal" required value="RA Al-Irsyad Banjarmasin" placeholder="Contoh: TK Negeri Pembina / RA Al-Irsyad" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                        <input type="text" id="inputSekolahAsal" required placeholder="Contoh: TK Negeri Pembina / RA Al-Irsyad" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Status Kebutuhan Khusus (ABK) *</label>
                                         <select id="inputStatusAbk" onchange="toggleAbkDetailInput()" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
-                                            <option value="Non-ABK / Reguler" selected>Non-ABK / Reguler (Siswa Umum)</option>
+                                            <option value="Non-ABK / Reguler">Non-ABK / Reguler (Siswa Umum)</option>
                                             <option value="ABK - Autisme">ABK - Autisme</option>
                                             <option value="ABK - ADHD / GPPH">ABK - ADHD / GPPH</option>
                                             <option value="ABK - Tunagrahita / Down Syndrome">ABK - Tunagrahita / Down Syndrome</option>
@@ -580,7 +586,7 @@
                                             <div class="border-2 border-dashed border-amber-400 rounded-xl p-5 text-center hover:border-amber-500 transition-colors bg-white cursor-pointer" onclick="document.getElementById('fileAbkSurat').click()">
                                                 <i data-lucide="upload-cloud" class="w-7 h-7 mx-auto text-amber-600 mb-1.5"></i>
                                                 <p class="text-xs font-semibold text-amber-900">Klik untuk upload surat medis</p>
-                                                <p class="text-[10px] text-amber-700/80 mt-0.5">Format: JPG, PNG, atau PDF (Maks. 800KB)</p>
+                                                <p class="text-[10px] text-amber-700/80 mt-0.5">Gambar otomatis dikompres; PDF maks. 220KB</p>
                                                 <input type="file" id="fileAbkSurat" class="hidden" accept="image/*,.pdf" onchange="handleAbkSuratUpload(event)">
                                             </div>
                                         </div>
@@ -612,35 +618,35 @@
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Ayah Kandung *</label>
-                                        <input type="text" id="inputNamaAyah" required value="Ahmad Fauzi, S.T." class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                        <input type="text" id="inputNamaAyah" required placeholder="Nama lengkap ayah" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Pekerjaan Ayah *</label>
-                                        <input type="text" id="inputPekerjaanAyah" required value="Karyawan Swasta" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                        <input type="text" id="inputPekerjaanAyah" required placeholder="Pekerjaan ayah" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Penghasilan Ayah Per Bulan *</label>
                                         <select id="inputPenghasilanAyah" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                             <option value="Tidak Berpenghasilan">Tidak Berpenghasilan</option>
                                             <option value="< 2 Juta">&lt; Rp 2.000.000</option>
-                                            <option value="2 - 5 Juta" selected>Rp 2.000.000 - Rp 5.000.000</option>
+                                            <option value="2 - 5 Juta">Rp 2.000.000 - Rp 5.000.000</option>
                                             <option value="5 - 10 Juta">Rp 5.000.000 - Rp 10.000.000</option>
                                             <option value="> 10 Juta">&gt; Rp 10.000.000</option>
                                         </select>
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Ibu Kandung *</label>
-                                        <input type="text" id="inputNamaIbu" required value="Siti Nurhaliza, S.Pd." class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                        <input type="text" id="inputNamaIbu" required placeholder="Nama lengkap ibu" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Pekerjaan Ibu *</label>
-                                        <input type="text" id="inputPekerjaanIbu" required value="Ibu Rumah Tangga / Guru" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                        <input type="text" id="inputPekerjaanIbu" required placeholder="Pekerjaan ibu" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-semibold text-slate-700 mb-1">Penghasilan Ibu Per Bulan *</label>
                                         <select id="inputPenghasilanIbu" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                             <option value="Tidak Berpenghasilan">Tidak Berpenghasilan</option>
-                                            <option value="< 2 Juta" selected>&lt; Rp 2.000.000</option>
+                                            <option value="< 2 Juta">&lt; Rp 2.000.000</option>
                                             <option value="2 - 5 Juta">Rp 2.000.000 - Rp 5.000.000</option>
                                             <option value="5 - 10 Juta">Rp 5.000.000 - Rp 10.000.000</option>
                                             <option value="> 10 Juta">&gt; Rp 10.000.000</option>
@@ -651,7 +657,7 @@
                                 <!-- Kontak WhatsApp -->
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-700 mb-1">No. WhatsApp Orang Tua (Aktif) *</label>
-                                    <input type="tel" id="inputNoWa" required value="08125551234" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                    <input type="tel" id="inputNoWa" required placeholder="08xxxxxxxxxx" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                                 </div>
 
                                 <!-- Data Wali (Opsional) -->
@@ -681,7 +687,7 @@
 
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-700 mb-1">Alamat Lengkap (Banjarmasin) *</label>
-                                    <textarea id="inputAlamat" rows="2" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">Jl. Sultan Adam No. 45 RT 12, Banjarmasin Utara</textarea>
+                                    <textarea id="inputAlamat" rows="2" required placeholder="Alamat lengkap tempat tinggal calon murid" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"></textarea>
                                 </div>
                             </div>
 
@@ -694,13 +700,13 @@
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div class="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
                                         <label class="block text-xs font-bold text-slate-700">Kartu Keluarga (KK) *</label>
-                                        <p class="text-[10px] text-slate-500 -mt-1">Format: JPG/PDF (Maks. 800KB)</p>
+                                        <p class="text-[10px] text-slate-500 -mt-1">Gambar otomatis dikompres; PDF maks. 220KB</p>
                                         <input type="file" id="fileKk" accept="image/*,.pdf" onchange="handleKkChange(event)" class="text-xs w-full text-slate-500 file:mr-2 file:py-1 file:px-3 file:rounded-full file:border file:border-emerald-500 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100">
                                         <p id="kkFileStatus" class="text-[11px] text-slate-500 font-medium">Belum ada file dipilih</p>
                                     </div>
                                     <div class="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
                                         <label class="block text-xs font-bold text-slate-700">Akta Kelahiran *</label>
-                                        <p class="text-[10px] text-slate-500 -mt-1">Format: JPG/PDF (Maks. 800KB)</p>
+                                        <p class="text-[10px] text-slate-500 -mt-1">Gambar otomatis dikompres; PDF maks. 220KB</p>
                                         <input type="file" id="fileAkta" accept="image/*,.pdf" onchange="handleAktaChange(event)" class="text-xs w-full text-slate-500 file:mr-2 file:py-1 file:px-3 file:rounded-full file:border file:border-emerald-500 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100">
                                         <p id="aktaFileStatus" class="text-[11px] text-slate-500 font-medium">Belum ada file dipilih</p>
                                     </div>
@@ -751,7 +757,8 @@
                         <i data-lucide="users" class="w-5 h-5 text-emerald-600"></i>
                     </div>
                     <span id="statTotal" class="text-2xl font-black text-slate-900">0</span>
-                    <span class="text-[11px] text-slate-400 block mt-1">Sesuai Filter Aktif</span>
+                    <span class="text-[11px] text-slate-400 block mt-0.5">Total semua gelombang</span>
+                    <div id="statTotalByWave" class="mt-2 pt-2 border-t border-slate-100 space-y-1 text-[11px] text-slate-600"></div>
                 </div>
 
                 <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
@@ -978,9 +985,10 @@
             
             <div id="modalPaymentContainer" class="bg-slate-100 rounded-xl p-3 text-center min-h-[250px] flex flex-col items-center justify-center border border-slate-200 gap-2">
                 <img id="modalPaymentImage" src="https://placehold.co/400x600/059669/ffffff?text=Bukti+Transfer+BSI+200.000+MI+Al-Irsyad" alt="Bukti Transfer" class="max-h-80 object-contain rounded-lg shadow-sm">
-                <a id="modalPaymentExternalLink" href="#" target="_blank" class="hidden text-xs text-emerald-700 font-bold hover:underline flex items-center gap-1 mt-1">
+                <iframe id="modalPaymentPdf" class="hidden w-full h-80 rounded-lg border border-slate-200 bg-white"></iframe>
+                <button type="button" id="modalPaymentExternalBtn" onclick="openCurrentPaymentInNewTab()" class="hidden text-xs text-emerald-700 font-bold hover:underline flex items-center gap-1 mt-1">
                     <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Buka File Asli di Tab Baru
-                </a>
+                </button>
             </div>
 
             <div id="modalPaymentActions" class="flex justify-end gap-2 pt-2">
@@ -1078,10 +1086,10 @@
 
                 <div>
                     <div class="flex justify-between items-center mb-1">
-                        <label class="block font-semibold text-slate-700">Kuota Terbatas (Siswa):</label>
+                        <label class="block font-semibold text-slate-700">Kuota Pendaftaran (Angka / Teks):</label>
                         <span id="modalQuotaSummary" class="text-[11px] font-bold text-emerald-700">Terisi: 0 dari 120</span>
                     </div>
-                    <input type="number" id="inputGelombangQuota" value="120" min="1" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                    <input type="text" id="inputGelombangQuota" value="120" placeholder="Angka (mis. 120) atau teks (mis. Ditutup jika penuh)" class="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-700 mb-1">Biaya Pendaftaran (Rp):</label>
@@ -1138,6 +1146,7 @@
             <h3 class="text-base font-black text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
                 <i data-lucide="user-plus" class="w-5 h-5 text-emerald-600"></i> Buat Akun Calon Murid Baru
             </h3>
+            <div id="regActiveWaveBanner" class="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-900 font-semibold"></div>
             
             <form onsubmit="handleNewAccountRegister(event)" class="space-y-3 text-xs">
                 <div>
@@ -1281,17 +1290,266 @@
     </div>
 
     <script>
-        let isLoggedIn = false;
         let currentRole = 'LOGIN'; // LOGIN | USER | ADMIN | ASESMEN
+        let staffVerifiedRole = null; // 'ADMIN' | 'ASESMEN' | null
         let activeModalApplicantId = null;
         let selectedAsesmenCandidateId = null;
         let currentTableFilter = 'ALL';
-        let loggedInUserId = 'PMBM-2027-001';
+        let loggedInUserId = null;
 
-        let tempKkFile = null;
-        let tempAktaFile = null;
+        let unsubscribeApplicants = null;
+        let unsubscribeSingleUser = null;
+        let unsubscribeSettings = null;
+        let waveCounts = {};
+        let currentPaymentModalUrl = null;
+        let activePaymentBlobUrl = null;
+        let overlayHideTimer = null;
+        let lastSyncedUserId = null;
+
         let tempAbkSuratFile = null;
-        let currentPrintDocTitle = 'Dokumen PMBM';
+
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function normalizePhone(val) {
+            const digits = String(val || '').replace(/\D/g, '');
+            if (digits.startsWith('62')) return '0' + digits.slice(2);
+            return digits;
+        }
+
+        function getTodayLocalISO() {
+            const now = new Date();
+            const y = now.getFullYear();
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            const d = String(now.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function isNumericQuota(val) {
+            return val !== undefined && val !== null && /^\d+$/.test(String(val).trim());
+        }
+
+        function getWaveQuotaText(wave) {
+            if (!wave) return null;
+            const raw = String(wave.totalQuota ?? '').trim();
+            return (!isNumericQuota(raw) && raw !== '') ? raw : null;
+        }
+
+        function getWaveTotalQuota(wave) {
+            if (!wave) return 60;
+            if (isNumericQuota(wave.totalQuota)) {
+                return Number(String(wave.totalQuota).trim());
+            }
+            if (getWaveQuotaText(wave)) {
+                return null;
+            }
+            return 60;
+        }
+
+        function getWaveRegisteredCount(waveId, countsOverride = null) {
+            if (!waveId) return 0;
+            if (countsOverride) return Number(countsOverride[waveId]) || 0;
+            if (window.is_preview || staffVerifiedRole) {
+                return applicantsData.filter(a => a.waveId === waveId).length;
+            }
+            return Number(waveCounts[waveId]) || 0;
+        }
+
+        function getWaveRemainingQuota(wave, countsOverride = null) {
+            const totalQ = getWaveTotalQuota(wave);
+            if (totalQ === null) return null;
+            return Math.max(0, totalQ - getWaveRegisteredCount(wave?.id, countsOverride));
+        }
+
+        function formatUserQuotaBadgeText(wave) {
+            if (!wave) return 'Sisa Kuota: 0 Murid';
+            const quotaText = getWaveQuotaText(wave);
+            if (quotaText) return `Kuota: ${quotaText}`;
+            return `Sisa Kuota: ${getWaveRemainingQuota(wave)} / ${getWaveTotalQuota(wave)} Murid`;
+        }
+
+        function getWaveEffectiveStatus(wave, todayStr = getTodayLocalISO(), countsOverride = null) {
+            if (!wave || wave.status === 'CLOSED') return 'CLOSED';
+            if (wave.status === 'UPCOMING') return 'UPCOMING';
+            const remaining = getWaveRemainingQuota(wave, countsOverride);
+            if (remaining !== null && remaining <= 0) return 'FULL';
+            if (wave.endDate && todayStr > wave.endDate) return 'EXPIRED';
+            if (wave.startDate && todayStr < wave.startDate) return 'UPCOMING';
+            return 'OPEN';
+        }
+
+        function getRunningWave(todayStr = getTodayLocalISO(), list = wavesList, countsOverride = null) {
+            return (list || []).find(w => getWaveEffectiveStatus(w, todayStr, countsOverride) === 'OPEN') || null;
+        }
+
+        function getDisplayWave(todayStr = getTodayLocalISO()) {
+            return getRunningWave(todayStr)
+                || wavesList.find(w => getWaveEffectiveStatus(w, todayStr) === 'UPCOMING')
+                || wavesList[0]
+                || null;
+        }
+
+        function dataUrlToBlobUrl(dataUrl) {
+            if (typeof dataUrl !== 'string') return null;
+            const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif)|application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i);
+            if (!match) return null;
+            const mime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+            const cleanB64 = match[2].replace(/\s+/g, '');
+            const bin = atob(cleanB64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            return URL.createObjectURL(new Blob([bytes], { type: mime }));
+        }
+
+        function openDataUrlSafely(dataUrl) {
+            if (!dataUrl || dataUrl === 'undefined' || dataUrl === 'null') {
+                showToast("File belum diunggah atau tidak tersedia.", "error");
+                return;
+            }
+            if (/^https?:\/\//i.test(dataUrl)) {
+                const win = window.open(dataUrl, '_blank', 'noopener,noreferrer');
+                if (!win) showToast("Pop-up diblokir browser!", "error");
+                return;
+            }
+            const blobUrl = dataUrlToBlobUrl(dataUrl);
+            if (!blobUrl) {
+                showToast("Format file tidak valid atau bukan gambar/PDF.", "error");
+                return;
+            }
+            const win = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+            if (!win) {
+                URL.revokeObjectURL(blobUrl);
+                showToast("Pop-up diblokir browser!", "error");
+                return;
+            }
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+        }
+
+        window.previewApplicantFile = function(applicantId, fieldName) {
+            const app = applicantsData.find(a => a.id === applicantId);
+            if (!app || !app[fieldName]) {
+                showToast("File belum diunggah atau tidak tersedia.", "error");
+                return;
+            }
+            openDataUrlSafely(app[fieldName]);
+        };
+
+        // shortcut: berkas disimpan Base64 di dokumen Firestore (gambar dikompres <=180KB, PDF <=220KB, total dokumen <=920KB); pindah ke Firebase Storage jika butuh berkas resolusi tinggi
+        async function processUploadFile(file) {
+            const mime = (file.type || '').toLowerCase();
+            const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(file.name);
+            const isImage = mime.startsWith('image/') && mime !== 'image/svg+xml';
+            if (!isPdf && !isImage) {
+                throw new Error("Format harus JPG, PNG, WebP, atau PDF.");
+            }
+            if (isPdf) {
+                if (file.size > 220 * 1024) {
+                    throw new Error("File PDF maksimal 220KB agar muat di database. Kompres PDF atau unggah foto (JPG/PNG).");
+                }
+                const base64 = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = evt => resolve(evt.target.result);
+                    reader.onerror = () => reject(new Error("Gagal membaca file PDF."));
+                    reader.readAsDataURL(file);
+                });
+                return { name: file.name, base64, type: 'application/pdf' };
+            }
+            const imgDataUrl = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = evt => resolve(evt.target.result);
+                reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
+                reader.readAsDataURL(file);
+            });
+            const img = await new Promise((resolve, reject) => {
+                const image = new Image();
+                image.onload = () => resolve(image);
+                image.onerror = () => reject(new Error("File gambar rusak atau tidak valid."));
+                image.src = imgDataUrl;
+            });
+            const maxDim = 1280;
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (w > maxDim || h > maxDim) {
+                const ratio = Math.min(maxDim / w, maxDim / h);
+                w = Math.max(1, Math.round(w * ratio));
+                h = Math.max(1, Math.round(h * ratio));
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const qualities = [0.78, 0.65, 0.52, 0.40];
+            let compressed = canvas.toDataURL('image/jpeg', qualities[qualities.length - 1]);
+            for (const q of qualities) {
+                const candidate = canvas.toDataURL('image/jpeg', q);
+                compressed = candidate;
+                if (candidate.length <= 245000) break;
+            }
+            if (compressed.length > 260000) {
+                throw new Error("Ukuran gambar setelah kompresi masih terlalu besar. Gunakan foto lebih kecil.");
+            }
+            return { name: file.name, base64: compressed, type: 'image/jpeg' };
+        }
+
+        function estimateDocBytes(obj) {
+            return new Blob([JSON.stringify(obj)]).size;
+        }
+
+        function buildNewApplicantObject(id, targetWave, nama, nik, ortu, wa) {
+            return {
+                id,
+                waveId: targetWave.id,
+                waveName: targetWave.name,
+                registeredAt: new Date().toISOString(),
+                name: nama,
+                nickname: nama.split(' ')[0] || nama,
+                gender: 'Laki-laki',
+                birthPlace: 'Banjarmasin',
+                birthDate: '2019-01-01',
+                sekolahAsal: '-',
+                statusAbk: 'Non-ABK / Reguler',
+                detailAbk: '',
+                nik: nik,
+                ayah: ortu,
+                pekerjaanAyah: '-',
+                penghasilanAyah: '2 - 5 Juta',
+                ibu: '-',
+                pekerjaanIbu: '-',
+                penghasilanIbu: '< 2 Juta',
+                wa: wa,
+                wali: '',
+                pekerjaanWali: '',
+                hubunganWali: '',
+                alamat: 'Banjarmasin',
+                paymentStatus: 'UNPAID',
+                paymentRejected: false,
+                paymentFile: null,
+                paymentFileUrl: null,
+                paymentTime: null,
+                formCompleted: false,
+                kkFileName: null,
+                kkFileBase64: null,
+                aktaFileName: null,
+                aktaFileBase64: null,
+                abkSuratName: null,
+                abkSuratBase64: null,
+                scheduleDate: null,
+                scheduleTime: null,
+                scheduleLoc: null,
+                finalStatus: 'MENUNGGU',
+                scoreCompleted: false
+            };
+        }
 
         // PENGAWAL FORMULIR: Merekam seluruh isian yang sedang diketik sebelum berkas diunggah
         function captureCurrentFormValues(targetUser) {
@@ -1319,118 +1577,79 @@
             if (document.getElementById('inputAlamat')) targetUser.alamat = getVal('inputAlamat');
         }
 
-        function handleKkChange(e) {
+        async function uploadApplicantAttachment(e, opts) {
             const file = e.target.files[0];
             if (!file) return;
-
-            if (file.size > 800 * 1024) {
-                showToast("Gagal: Ukuran file KK maksimal 800KB! Silakan kompres dulu.", "error");
-                e.target.value = ""; // Reset input
-                return;
-            }
-
-            const statusEl = document.getElementById('kkFileStatus');
-            if (statusEl) statusEl.innerText = `Sedang memproses...`;
-            
-            const reader = new FileReader();
-            reader.onload = function(evt) {
-                tempKkFile = { name: file.name, base64: evt.target.result };
-                if (statusEl) statusEl.innerText = `✓ Tersimpan: ${file.name}`;
-                
+            const statusEl = opts.statusElId ? document.getElementById(opts.statusElId) : null;
+            const prevStatusText = statusEl ? statusEl.innerText : '';
+            if (statusEl) statusEl.innerText = 'Sedang memproses & mengompres...';
+            try {
+                const processed = await processUploadFile(file);
                 const user = applicantsData.find(a => a.id === loggedInUserId);
-                if (user) {
-                    captureCurrentFormValues(user); // Amankan ketikan form agar tidak lenyap
-                    user.kkFileName = file.name;
-                    user.kkFileBase64 = evt.target.result;
-                    saveApplicantToFirestore(user);
-                    showToast("Berkas KK otomatis tersimpan & sinkron ke Admin!");
+                if (!user) return;
+                captureCurrentFormValues(user);
+                const prevName = user[opts.nameField];
+                const prevData = user[opts.dataField];
+                user[opts.nameField] = processed.name;
+                user[opts.dataField] = processed.base64;
+                const saved = await saveApplicantToFirestore(user);
+                if (!saved) {
+                    user[opts.nameField] = prevName;
+                    user[opts.dataField] = prevData;
+                    if (statusEl) statusEl.innerText = prevStatusText;
+                    e.target.value = '';
+                    return;
                 }
-            };
-            reader.readAsDataURL(file);
+                if (statusEl) statusEl.innerText = `✓ Tersimpan: ${processed.name}`;
+                if (opts.onSaved) opts.onSaved(processed);
+                showToast(opts.successMsg);
+            } catch (err) {
+                if (statusEl) statusEl.innerText = prevStatusText;
+                e.target.value = '';
+                showToast(`Gagal: ${err.message}`, "error");
+            }
+        }
+
+        function handleKkChange(e) {
+            return uploadApplicantAttachment(e, {
+                nameField: 'kkFileName',
+                dataField: 'kkFileBase64',
+                statusElId: 'kkFileStatus',
+                successMsg: 'Berkas KK berhasil disimpan & sinkron ke Admin!'
+            });
         }
 
         function handleAktaChange(e) {
-            const file = e.target.files[0];
-            if (!file) return;
-
-            if (file.size > 800 * 1024) {
-                showToast("Gagal: Ukuran file Akta maksimal 800KB! Silakan kompres dulu.", "error");
-                e.target.value = "";
-                return;
-            }
-
-            const statusEl = document.getElementById('aktaFileStatus');
-            if (statusEl) statusEl.innerText = `Sedang memproses...`;
-            
-            const reader = new FileReader();
-            reader.onload = function(evt) {
-                tempAktaFile = { name: file.name, base64: evt.target.result };
-                if (statusEl) statusEl.innerText = `✓ Tersimpan: ${file.name}`;
-                
-                const user = applicantsData.find(a => a.id === loggedInUserId);
-                if (user) {
-                    captureCurrentFormValues(user); // Amankan ketikan form agar tidak lenyap
-                    user.aktaFileName = file.name;
-                    user.aktaFileBase64 = evt.target.result;
-                    saveApplicantToFirestore(user);
-                    showToast("Berkas Akta otomatis tersimpan & sinkron ke Admin!");
-                }
-            };
-            reader.readAsDataURL(file);
+            return uploadApplicantAttachment(e, {
+                nameField: 'aktaFileName',
+                dataField: 'aktaFileBase64',
+                statusElId: 'aktaFileStatus',
+                successMsg: 'Berkas Akta berhasil disimpan & sinkron ke Admin!'
+            });
         }
 
         function handleAbkSuratUpload(e) {
-            const file = e.target.files[0];
-            if (!file) return;
-
-            if (file.size > 800 * 1024) {
-                showToast("Gagal: Ukuran file Medis maksimal 800KB! Silakan kompres dulu.", "error");
-                e.target.value = "";
-                return;
-            }
-
-            const reader = new FileReader();
-            reader.onload = function(evt) {
-                tempAbkSuratFile = { name: file.name, base64: evt.target.result, type: file.type };
-                document.getElementById('abkUploadBox').classList.add('hidden');
-                document.getElementById('abkUploadedBox').classList.remove('hidden');
-                document.getElementById('abkFileName').innerText = file.name;
-                lucide.createIcons();
-
-                const user = applicantsData.find(a => a.id === loggedInUserId);
-                if (user) {
-                    captureCurrentFormValues(user); // Amankan ketikan form agar tidak lenyap
-                    user.abkSuratName = file.name;
-                    user.abkSuratBase64 = evt.target.result;
-                    saveApplicantToFirestore(user);
-                    showToast("Surat Medis otomatis tersimpan & sinkron!");
+            return uploadApplicantAttachment(e, {
+                nameField: 'abkSuratName',
+                dataField: 'abkSuratBase64',
+                successMsg: 'Surat Medis berhasil disimpan & sinkron!',
+                onSaved: (processed) => {
+                    tempAbkSuratFile = processed;
+                    document.getElementById('abkUploadBox').classList.add('hidden');
+                    document.getElementById('abkUploadedBox').classList.remove('hidden');
+                    document.getElementById('abkFileName').innerText = processed.name;
+                    if (window.lucide) lucide.createIcons();
                 }
-            };
-            reader.readAsDataURL(file);
+            });
         }
 
         function previewAbkFile() {
-            if (tempAbkSuratFile && tempAbkSuratFile.base64) {
-                const newTab = window.open();
-                if (newTab) {
-                    newTab.document.write(`<iframe src="${tempAbkSuratFile.base64}" width="100%" height="100%" style="border:none; margin:0; padding:0;"></iframe>`);
-                } else {
-                    showToast("Pop-up diblokir!", "error");
-                }
-            }
+            const user = applicantsData.find(a => a.id === loggedInUserId);
+            openDataUrlSafely((tempAbkSuratFile && tempAbkSuratFile.base64) || (user && user.abkSuratBase64));
         }
 
         window.previewBase64File = function(base64Data) {
-            if (!base64Data || base64Data === 'undefined' || base64Data === 'null') {
-                showToast("File belum diunggah atau tidak tersedia.", "error");
-                return;
-            }
-            const newTab = window.open();
-            if (newTab) {
-                newTab.document.write(`<iframe src="${base64Data}" width="100%" height="100%" style="border:none; margin:0; padding:0;"></iframe>`);
-            } else {
-                showToast("Pop-up diblokir browser!", "error");
-            }
+            openDataUrlSafely(base64Data);
         };
 
         let wavesList = [
@@ -1465,18 +1684,64 @@
             }
         ];
 
-        let applicantsData = [...dummyApplicantsSample];
+        let applicantsData = [];
         let hasShownWaveAnnouncement = false;
 
-        // REAL-TIME FIRESTORE SYNC ENGINE WITH ERROR HANDLING & PERMISSION FALLBACK
+        function detachDataListeners() {
+            if (typeof unsubscribeApplicants === 'function') {
+                unsubscribeApplicants();
+                unsubscribeApplicants = null;
+            }
+            if (typeof unsubscribeSingleUser === 'function') {
+                unsubscribeSingleUser();
+                unsubscribeSingleUser = null;
+            }
+        }
+
+        function startStaffApplicantsSync() {
+            if (window.is_preview || !window.db) return;
+            detachDataListeners();
+            unsubscribeApplicants = window.onSnapshot(window.collection(window.db, "applicants"), (snapshot) => {
+                const serverData = [];
+                const nextCounts = {};
+                snapshot.forEach((docSnap) => {
+                    const d = docSnap.data();
+                    serverData.push(d);
+                    if (d && d.waveId) nextCounts[d.waveId] = (nextCounts[d.waveId] || 0) + 1;
+                });
+                applicantsData = serverData;
+                const countsChanged = JSON.stringify(nextCounts) !== JSON.stringify(waveCounts);
+                waveCounts = nextCounts;
+                if (countsChanged && staffVerifiedRole === 'ADMIN') {
+                    saveSettingsToFirestore();
+                }
+                postDataSyncActions();
+            }, (error) => {
+                console.error("Applicants sync error:", error);
+                showToast("Akses data pendaftar ditolak oleh server.", "error");
+            });
+        }
+
+        function startSingleUserSync(applicantId) {
+            if (window.is_preview || !window.db || !applicantId) return;
+            detachDataListeners();
+            unsubscribeSingleUser = window.onSnapshot(window.doc(window.db, "applicants", applicantId), (docSnap) => {
+                if (docSnap.exists()) {
+                    applicantsData = [docSnap.data()];
+                    postDataSyncActions();
+                }
+            }, (error) => {
+                console.warn("Single user sync warning:", error);
+            });
+        }
+
+        // REAL-TIME FIRESTORE SYNC ENGINE (SETTINGS PUBLIK SAJA SEBELUM LOGIN)
         function initRealtimeSync() {
             if (window.is_preview || !window.db) {
-                // Di mode preview, baca pengaturan tersimpan dari memori jika ada
                 try {
                     const localWaves = localStorage.getItem('pmbm_wavesList');
                     if (localWaves) {
                         const parsed = JSON.parse(localWaves);
-                        // Bersihkan cache lama jika masih menahan data default 2027 usang
                         const hasObsolete2027 = Array.isArray(parsed) && parsed.some(w => w.startDate && w.startDate.startsWith('2027-08'));
                         if (!hasObsolete2027 && Array.isArray(parsed) && parsed.length > 0) {
                             wavesList = parsed;
@@ -1492,41 +1757,30 @@
                 } catch (e) {}
 
                 applicantsData = [...dummyApplicantsSample];
+                waveCounts = {};
+                applicantsData.forEach(a => {
+                    if (a.waveId) waveCounts[a.waveId] = (waveCounts[a.waveId] || 0) + 1;
+                });
                 postDataSyncActions();
                 return;
             }
 
-            window.onSnapshot(window.collection(window.db, "applicants"), (snapshot) => {
-                const serverData = [];
-                snapshot.forEach((docSnap) => {
-                    serverData.push(docSnap.data());
-                });
-                
-                if (serverData.length > 0) {
-                    applicantsData = serverData;
-                } else {
-                    applicantsData = [];
-                }
-                postDataSyncActions();
-            }, (error) => {
-                console.warn("Permission denied or Firestore error. Using safe preview mode:", error);
-                window.is_preview = true;
-                applicantsData = [...dummyApplicantsSample];
-                postDataSyncActions();
-            });
-
-            window.onSnapshot(window.doc(window.db, "settings", "config"), (docSnap) => {
+            applicantsData = [];
+            if (typeof unsubscribeSettings === 'function') {
+                unsubscribeSettings();
+            }
+            unsubscribeSettings = window.onSnapshot(window.doc(window.db, "settings", "config"), (docSnap) => {
                 if (docSnap.exists()) {
                     const data = docSnap.data();
                     if (data.waves && Array.isArray(data.waves) && data.waves.length > 0) wavesList = data.waves;
                     if (data.bank) bankSettings = data.bank;
-                    if (data.globalCounter) globalCounter = data.globalCounter; // Sinkronisasi counter
-                    updateWaveDisplay();
-                    updateBankDisplay();
-                    renderWaveAnnouncement(); // Real-time perbarui pop-up flyer saat data Firestore masuk
+                    if (data.globalCounter) globalCounter = data.globalCounter;
+                    if (data.waveCounts && typeof data.waveCounts === 'object') waveCounts = data.waveCounts;
                 }
+                postDataSyncActions();
             }, (error) => {
                 console.warn("Settings sync warning:", error);
+                showToast("Gagal memuat pengaturan gelombang dari server.", "error");
             });
         }
 
@@ -1575,8 +1829,10 @@
 
             if (!header || !badge || !title || !sub || !content || !btnGroup) return;
 
-            const hasAnyOpen = wavesList.some(w => w.status === 'OPEN');
-            const hasAnyUpcoming = wavesList.some(w => w.status === 'UPCOMING');
+            const todayStr = getTodayLocalISO();
+            const runningWave = getRunningWave(todayStr);
+            const hasAnyOpen = Boolean(runningWave);
+            const hasAnyUpcoming = wavesList.some(w => getWaveEffectiveStatus(w, todayStr) === 'UPCOMING');
 
             if (wavesList.length > 0 && (hasAnyOpen || hasAnyUpcoming)) {
                 header.className = "bg-gradient-to-br from-[#14523E] to-[#0c3c2d] text-white p-6 relative overflow-hidden shrink-0";
@@ -1585,14 +1841,12 @@
                 title.innerText = wavesList.length > 1 ? `Pendaftaran PMBM (${wavesList.length} Gelombang)` : wavesList[0].name;
                 sub.innerText = "MI Al-Irsyad Al-Islamiyyah Kota Banjarmasin";
 
-                // Generate kartu presisi untuk setiap gelombang yang ada di pengaturan admin (2 gelombang = 2 kartu)
                 const waveCardsHtml = wavesList.map((wave, idx) => {
-                    const waveApplicantsCount = applicantsData.filter(a => a.waveId === wave.id).length;
-                    const totalQ = (wave.totalQuota !== undefined && wave.totalQuota !== null && !isNaN(wave.totalQuota) && wave.totalQuota !== '') ? Number(wave.totalQuota) : 60;
-                    const remaining = Math.max(0, totalQ - waveApplicantsCount);
+                    const totalQ = getWaveTotalQuota(wave);
+                    const quotaText = getWaveQuotaText(wave);
+                    const remaining = getWaveRemainingQuota(wave);
                     const feeVal = Number(wave.fee) || 200000;
-                    const isOpen = wave.status === 'OPEN';
-                    const isUpcoming = wave.status === 'UPCOMING';
+                    const effStatus = getWaveEffectiveStatus(wave, todayStr);
 
                     let statusBadgeClass = 'bg-rose-100 text-rose-700 border border-rose-200';
                     let statusBadgeText = 'DITUTUP';
@@ -1600,24 +1854,30 @@
                     let cardTitleColor = 'text-slate-700';
                     let badgeCircleColor = 'bg-slate-400 text-white';
                     let borderHeaderColor = 'border-slate-200';
-                    let quotaDisplay = `0 / ${totalQ} Siswa (Tutup)`;
+                    let quotaDisplay = quotaText ? `${escapeHtml(quotaText)} (Tutup)` : `0 / ${totalQ} Siswa (Tutup)`;
 
-                    if (isOpen) {
+                    if (effStatus === 'OPEN') {
                         statusBadgeClass = 'bg-emerald-200 text-emerald-800';
                         statusBadgeText = 'DIBUKA';
                         cardBg = 'bg-emerald-50/80 border-emerald-200';
                         cardTitleColor = 'text-emerald-950';
                         badgeCircleColor = 'bg-emerald-700 text-white';
                         borderHeaderColor = 'border-emerald-200/60';
-                        quotaDisplay = `${remaining} / ${totalQ} Siswa`;
-                    } else if (isUpcoming) {
+                        quotaDisplay = quotaText ? escapeHtml(quotaText) : `${remaining} / ${totalQ} Siswa`;
+                    } else if (effStatus === 'UPCOMING') {
                         statusBadgeClass = 'bg-amber-100 text-amber-800 border border-amber-300';
                         statusBadgeText = 'AKAN DIBUKA';
                         cardBg = 'bg-amber-50/70 border-amber-200';
                         cardTitleColor = 'text-amber-950';
                         badgeCircleColor = 'bg-amber-600 text-white';
                         borderHeaderColor = 'border-amber-200/60';
-                        quotaDisplay = `Segera Hadir (${totalQ} Kuota)`;
+                        quotaDisplay = quotaText ? `Segera Hadir (${escapeHtml(quotaText)})` : `Segera Hadir (${totalQ} Kuota)`;
+                    } else if (effStatus === 'FULL') {
+                        statusBadgeText = 'DITUTUP (KUOTA PENUH)';
+                        quotaDisplay = `0 / ${totalQ} Siswa (Penuh)`;
+                    } else if (effStatus === 'EXPIRED') {
+                        statusBadgeText = 'DITUTUP (BERAKHIR)';
+                        quotaDisplay = quotaText ? `${escapeHtml(quotaText)} (Berakhir)` : `${remaining} / ${totalQ} Siswa (Berakhir)`;
                     }
 
                     return `
@@ -1625,7 +1885,7 @@
                         <div class="flex justify-between items-center pb-1.5 ${borderHeaderColor}">
                             <span class="font-black ${cardTitleColor} text-xs uppercase tracking-wide flex items-center gap-1.5">
                                 <span class="w-5 h-5 rounded-full ${badgeCircleColor} flex items-center justify-center text-[10px] font-bold">${idx + 1}</span>
-                                ${wave.name}
+                                ${escapeHtml(wave.name)}
                             </span>
                             <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${statusBadgeClass}">
                                 ${statusBadgeText}
@@ -1634,11 +1894,11 @@
                         <div class="grid grid-cols-2 gap-2 text-[11px]">
                             <div>
                                 <span class="text-[10px] text-slate-500 font-semibold block">Masa Pendaftaran:</span>
-                                <span class="font-bold text-slate-800">${formatDateReadable(wave.startDate)} - ${formatDateReadable(wave.endDate)}</span>
+                                <span class="font-bold text-slate-800">${escapeHtml(formatDateReadable(wave.startDate))} - ${escapeHtml(formatDateReadable(wave.endDate))}</span>
                             </div>
                             <div>
-                                <span class="text-[10px] text-slate-500 font-semibold block">Sisa Kuota:</span>
-                                <span class="font-black ${isOpen ? 'text-emerald-700' : (isUpcoming ? 'text-amber-700' : 'text-slate-500')} text-xs">
+                                <span class="text-[10px] text-slate-500 font-semibold block">${quotaText ? 'Kuota:' : 'Sisa Kuota:'}</span>
+                                <span class="font-black ${effStatus === 'OPEN' ? 'text-emerald-700' : (effStatus === 'UPCOMING' ? 'text-amber-700' : 'text-slate-500')} text-xs">
                                     ${quotaDisplay}
                                 </span>
                             </div>
@@ -1648,7 +1908,7 @@
                             </div>
                             <div>
                                 <span class="text-[10px] text-slate-500 font-semibold block">Bank Tujuan:</span>
-                                <span class="font-bold text-slate-800">${bankSettings.bankName}</span>
+                                <span class="font-bold text-slate-800">${escapeHtml(bankSettings.bankName)}</span>
                             </div>
                         </div>
                     </div>
@@ -1667,12 +1927,19 @@
                     </p>
                 `;
 
-                btnGroup.innerHTML = `
+                btnGroup.innerHTML = hasAnyOpen ? `
                     <button onclick="closeModal('modalWaveAnnouncement'); switchLoginTab('USER'); const el = document.getElementById('loginUserReg'); if(el) el.focus();" class="w-full sm:w-1/2 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5">
                         <i data-lucide="log-in" class="w-4 h-4"></i> Sudah Mendaftar
                     </button>
                     <button onclick="closeModal('modalWaveAnnouncement'); openRegisterModal();" class="w-full sm:w-1/2 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md transition flex items-center justify-center gap-1.5">
                         <i data-lucide="user-plus" class="w-4 h-4"></i> Daftar Sekarang
+                    </button>
+                ` : `
+                    <button onclick="closeModal('modalWaveAnnouncement'); switchLoginTab('USER'); const el = document.getElementById('loginUserReg'); if(el) el.focus();" class="w-full sm:w-1/2 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5">
+                        <i data-lucide="log-in" class="w-4 h-4"></i> Sudah Mendaftar
+                    </button>
+                    <button onclick="closeModal('modalWaveAnnouncement')" class="w-full sm:w-1/2 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition">
+                        Tutup
                     </button>
                 `;
             } else {
@@ -1732,7 +1999,13 @@
             const iconName = type === 'error' ? 'alert-circle' : (type === 'warning' ? 'alert-triangle' : 'check-circle-2');
 
             toast.className = `${bgClass} px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold pointer-events-auto transition-all transform duration-300 translate-y-3 opacity-0`;
-            toast.innerHTML = `<i data-lucide="${iconName}" class="w-4 h-4 shrink-0"></i><span>${message}</span>`;
+            const icon = document.createElement('i');
+            icon.setAttribute('data-lucide', iconName);
+            icon.className = 'w-4 h-4 shrink-0';
+            const span = document.createElement('span');
+            span.textContent = message;
+            toast.appendChild(icon);
+            toast.appendChild(span);
             
             container.appendChild(toast);
             if (window.lucide) lucide.createIcons();
@@ -1753,6 +2026,15 @@
                 modal.classList.add('hidden');
                 modal.classList.remove('flex');
             }
+            if (modalId === 'modalPaymentProof') {
+                const pdfFrame = document.getElementById('modalPaymentPdf');
+                if (pdfFrame) pdfFrame.src = 'about:blank';
+                if (activePaymentBlobUrl) {
+                    URL.revokeObjectURL(activePaymentBlobUrl);
+                    activePaymentBlobUrl = null;
+                }
+                currentPaymentModalUrl = null;
+            }
         }
 
         function formatDateReadable(dateStr) {
@@ -1770,7 +2052,7 @@
         }
 
         function getActiveWave() {
-            return wavesList.find(w => w.status === 'OPEN') || wavesList.find(w => w.status === 'UPCOMING') || wavesList[0] || null;
+            return getDisplayWave();
         }
 
         function togglePasswordVisibility(inputId, btn) {
@@ -1803,35 +2085,40 @@
         }
 
         function updateWaveDisplay() {
-            const hasOpen = wavesList.some(w => w.status === 'OPEN');
-            const hasUpcoming = wavesList.some(w => w.status === 'UPCOMING');
-            const activeWave = getActiveWave();
-            const quota = (activeWave && activeWave.totalQuota !== undefined && !isNaN(activeWave.totalQuota) && activeWave.totalQuota !== '') ? Number(activeWave.totalQuota) : 120;
-            const remaining = Math.max(0, quota - applicantsData.length);
+            const todayStr = getTodayLocalISO();
+            const runningWave = getRunningWave(todayStr);
+            const upcomingWave = wavesList.find(w => getWaveEffectiveStatus(w, todayStr) === 'UPCOMING') || null;
+            const activeWave = runningWave || upcomingWave || wavesList[0] || null;
 
             const badge = document.getElementById('loginWaveBadge');
-            const quotaEl = document.getElementById('loginQuotaCount');
+            const quotaBadge = document.getElementById('loginQuotaBadge');
             const regBtn = document.getElementById('btnOpenRegister');
             const regStatus = document.getElementById('regStatusLabel');
 
-            if (hasOpen && activeWave) {
+            if (runningWave) {
+                const qText = getWaveQuotaText(runningWave);
                 if (badge) {
                     badge.className = "bg-[#2D7B64] text-white border-none text-xs font-bold px-4 py-2 rounded-full uppercase tracking-wider";
-                    badge.innerText = `${activeWave.name} (${formatDateReadable(activeWave.startDate)} - ${formatDateReadable(activeWave.endDate)})`;
+                    badge.innerText = `${runningWave.name} (${formatDateReadable(runningWave.startDate)} - ${formatDateReadable(runningWave.endDate)})`;
                 }
-                if (quotaEl) quotaEl.innerText = remaining;
+                if (quotaBadge) {
+                    quotaBadge.innerText = qText ? `Kuota: ${qText}` : `Sisa Kuota: ${getWaveRemainingQuota(runningWave)} Siswa`;
+                }
                 if (regBtn) {
                     regBtn.disabled = false;
                     regBtn.className = "text-xs font-bold text-emerald-600 hover:underline block mx-auto mt-1 cursor-pointer";
                     regBtn.innerText = "+ Daftar Akun Calon Murid Baru";
                 }
                 if (regStatus) regStatus.innerText = "Belum punya akun calon murid?";
-            } else if (hasUpcoming && activeWave) {
+            } else if (upcomingWave) {
+                const qText = getWaveQuotaText(upcomingWave);
                 if (badge) {
                     badge.className = "bg-amber-600 text-white border border-amber-300 text-xs font-bold px-4 py-2 rounded-full uppercase tracking-wider";
-                    badge.innerText = `⏳ ${activeWave.name} (Akan Dibuka: ${formatDateReadable(activeWave.startDate)})`;
+                    badge.innerText = `⏳ ${upcomingWave.name} (Akan Dibuka: ${formatDateReadable(upcomingWave.startDate)})`;
                 }
-                if (quotaEl) quotaEl.innerText = quota;
+                if (quotaBadge) {
+                    quotaBadge.innerText = qText ? `Kuota: ${qText}` : `Kuota: ${getWaveTotalQuota(upcomingWave)} Siswa`;
+                }
                 if (regBtn) {
                     regBtn.disabled = true;
                     regBtn.className = "text-xs font-bold text-amber-600 block mx-auto mt-1 cursor-not-allowed opacity-90";
@@ -1841,9 +2128,9 @@
             } else {
                 if (badge) {
                     badge.className = "bg-rose-600 text-white border border-rose-300 text-xs font-black px-4 py-2 rounded-full uppercase tracking-wider animate-pulse";
-                    badge.innerText = "⛔ PENDAFTARAN DITUTUP (Semua Gelombang Berakhir)";
+                    badge.innerText = "⛔ PENDAFTARAN DITUTUP (Semua Gelombang Berakhir / Penuh)";
                 }
-                if (quotaEl) quotaEl.innerText = 0;
+                if (quotaBadge) quotaBadge.innerText = "Sisa Kuota: 0 Siswa";
                 if (regBtn) {
                     regBtn.disabled = true;
                     regBtn.className = "text-xs font-bold text-rose-500 block mx-auto mt-1 cursor-not-allowed opacity-80";
@@ -1852,18 +2139,18 @@
                 if (regStatus) regStatus.innerText = "Penerimaan murid baru saat ini belum dibuka.";
             }
 
-            const userWaveBadge = document.getElementById('userWaveBadge');
-            const userQuotaRemaining = document.getElementById('userQuotaRemaining');
-            const userQuotaTotal = document.getElementById('userQuotaTotal');
-            if (userWaveBadge && activeWave) userWaveBadge.innerText = activeWave.name;
-            if (userQuotaRemaining) userQuotaRemaining.innerText = remaining;
-            if (userQuotaTotal && activeWave) userQuotaTotal.innerText = quota;
+            if (currentRole !== 'USER') {
+                const userWaveBadge = document.getElementById('userWaveBadge');
+                const userQuotaText = document.getElementById('userQuotaText');
+                if (userWaveBadge && activeWave) userWaveBadge.innerText = activeWave.name;
+                if (userQuotaText) userQuotaText.innerText = formatUserQuotaBadgeText(activeWave);
+            }
 
             const adminWaveSelect = document.getElementById('adminWaveFilter');
             if (adminWaveSelect) {
                 const curVal = adminWaveSelect.value;
                 adminWaveSelect.innerHTML = `<option value="ALL">Semua Gelombang</option>` + 
-                    wavesList.map(w => `<option value="${w.id}" ${curVal === w.id ? 'selected' : ''}>${w.name} (${w.status})</option>`).join('');
+                    wavesList.map(w => `<option value="${escapeHtml(w.id)}" ${curVal === w.id ? 'selected' : ''}>${escapeHtml(w.name)} (${escapeHtml(w.status)})</option>`).join('');
             }
         }
 
@@ -1871,11 +2158,13 @@
         // 2. SISTEM NAVIGASI VIEW & MANAJEMEN ROLE PENGGUNA
         // ==========================================================
         function switchView(role) {
-            currentRole = role;
-            localStorage.setItem('pmbm_currentRole', role);
-            if (role === 'USER') {
-                localStorage.setItem('pmbm_userId', loggedInUserId);
+            if ((role === 'ADMIN' || role === 'ASESMEN') && !window.is_preview && staffVerifiedRole !== role) {
+                role = 'LOGIN';
             }
+            if (role === 'USER' && !loggedInUserId) {
+                role = 'LOGIN';
+            }
+            currentRole = role;
 
             const views = {
                 'LOGIN': document.getElementById('viewLogin'),
@@ -1901,17 +2190,15 @@
             const logoutBtn = document.getElementById('logoutBtn');
 
             if (role === 'LOGIN') {
-                isLoggedIn = false;
                 if (headerDetails) headerDetails.classList.add('hidden');
                 if (avatar) avatar.innerText = '?';
                 if (logoutBtn) logoutBtn.classList.add('hidden');
             } else {
-                isLoggedIn = true;
                 if (headerDetails) headerDetails.classList.remove('hidden');
                 if (logoutBtn) logoutBtn.classList.remove('hidden');
 
                 if (role === 'USER') {
-                    const student = applicantsData.find(a => a.id === loggedInUserId) || applicantsData[0];
+                    const student = applicantsData.find(a => a.id === loggedInUserId);
                     if (activeUser) activeUser.innerText = student ? student.name : 'Calon Murid';
                     if (activeRole) activeRole.innerText = `Calon Siswa (${loggedInUserId})`;
                     if (avatar) avatar.innerText = '🎓';
@@ -1938,6 +2225,13 @@
         }
 
         function handleLogout() {
+            detachDataListeners();
+            staffVerifiedRole = null;
+            loggedInUserId = null;
+            lastSyncedUserId = null;
+            if (!window.is_preview) applicantsData = [];
+            sessionStorage.removeItem('pmbm_userId');
+            sessionStorage.removeItem('pmbm_userWa');
             localStorage.removeItem('pmbm_currentRole');
             localStorage.removeItem('pmbm_userId');
             if (!window.is_preview && window.auth && window.signOut) {
@@ -1968,36 +2262,80 @@
         }
 
         function quickDemoLogin(targetRole) {
+            if (!window.is_preview) return;
             if (targetRole === 'USER') {
                 const rayyan = applicantsData.find(a => a.id === 'PMBM-2027-001') || applicantsData[0];
                 loggedInUserId = rayyan ? rayyan.id : 'PMBM-2027-001';
                 switchView('USER');
                 showToast(`Login demo berhasil sebagai: ${rayyan ? rayyan.name : 'Calon Murid'}`);
             } else if (targetRole === 'ADMIN') {
+                staffVerifiedRole = 'ADMIN';
                 switchView('ADMIN');
                 showToast("Login demo berhasil sebagai Admin Utama");
             } else if (targetRole === 'ASESMEN') {
+                staffVerifiedRole = 'ASESMEN';
                 switchView('ASESMEN');
                 showToast("Login demo berhasil sebagai Tim Evaluator Asesmen");
             }
         }
 
-        function handleUserLoginSubmit(e) {
+        // shortcut: verifikasi login wali masih mengecek No. WA di klien; pindah ke Firebase Auth / Cloud Function jika ingin isolasi per-akun penuh di Firestore Rules
+        async function handleUserLoginSubmit(e) {
             e.preventDefault();
             const regOrNik = document.getElementById('loginUserReg').value.trim();
             const waPass = document.getElementById('loginUserPass').value.trim();
+            const normPass = normalizePhone(waPass);
 
-            const matched = applicantsData.find(a => 
-                (a.id.toLowerCase() === regOrNik.toLowerCase() || (a.nik && a.nik === regOrNik)) &&
-                (!a.wa || a.wa.includes(waPass) || waPass.includes(a.wa) || window.is_preview)
-            );
+            if (!regOrNik || normPass.length < 8) {
+                showToast("Masukkan No. Registrasi/NIK dan No. WhatsApp yang valid (min. 8 digit)!", "error");
+                return;
+            }
 
-            if (matched) {
-                loggedInUserId = matched.id;
-                switchView('USER');
-                showToast(`Selamat datang, Wali dari ${matched.name}!`);
-            } else {
-                showToast("No. Registrasi / NIK atau No. WA tidak ditemukan!", "error");
+            if (window.is_preview) {
+                const matched = applicantsData.find(a =>
+                    (a.id.toLowerCase() === regOrNik.toLowerCase() || (a.nik && a.nik === regOrNik)) &&
+                    a.wa && normalizePhone(a.wa) === normPass
+                );
+                if (matched) {
+                    loggedInUserId = matched.id;
+                    switchView('USER');
+                    showToast(`Selamat datang, Wali dari ${matched.name}!`);
+                } else {
+                    showToast("No. Registrasi / NIK atau No. WA tidak cocok!", "error");
+                }
+                return;
+            }
+
+            try {
+                let matched = null;
+                const byIdSnap = await window.getDoc(window.doc(window.db, "applicants", regOrNik.toUpperCase()));
+                if (byIdSnap.exists()) {
+                    matched = byIdSnap.data();
+                } else {
+                    const q = window.query(
+                        window.collection(window.db, "applicants"),
+                        window.where("nik", "==", regOrNik),
+                        window.limit(1)
+                    );
+                    const qSnap = await window.getDocs(q);
+                    if (!qSnap.empty) matched = qSnap.docs[0].data();
+                }
+
+                if (matched && matched.wa && normalizePhone(matched.wa) === normPass) {
+                    staffVerifiedRole = null;
+                    loggedInUserId = matched.id;
+                    applicantsData = [matched];
+                    sessionStorage.setItem('pmbm_userId', matched.id);
+                    sessionStorage.setItem('pmbm_userWa', normPass);
+                    startSingleUserSync(matched.id);
+                    switchView('USER');
+                    showToast(`Selamat datang, Wali dari ${matched.name}!`);
+                } else {
+                    showToast("No. Registrasi / NIK atau No. WA tidak cocok!", "error");
+                }
+            } catch (err) {
+                console.error("User Login Error:", err);
+                showToast("Gagal memverifikasi data login ke server.", "error");
             }
         }
 
@@ -2008,9 +2346,11 @@
 
             if (window.is_preview) {
                 if (userOrEmail.toLowerCase().includes('asesmen') || userOrEmail.toLowerCase().includes('evaluator')) {
+                    staffVerifiedRole = 'ASESMEN';
                     switchView('ASESMEN');
                     showToast("Login Staff Asesmen Berhasil!");
                 } else {
+                    staffVerifiedRole = 'ADMIN';
                     switchView('ADMIN');
                     showToast("Login Admin Utama Berhasil!");
                 }
@@ -2024,14 +2364,21 @@
 
                 const userDocRef = window.doc(window.db, "users", uid);
                 const userDocSnap = await window.getDoc(userDocRef);
+                const role = userDocSnap.exists() ? userDocSnap.data().role : null;
 
-                if (userDocSnap.exists() && userDocSnap.data().role === 'ASESMEN') {
-                    switchView('ASESMEN');
-                    showToast("Login Evaluator Asesmen Berhasil!");
-                } else {
-                    switchView('ADMIN');
-                    showToast("Login Admin Utama Berhasil!");
+                if (role !== 'ADMIN' && role !== 'ASESMEN') {
+                    await window.signOut(window.auth).catch(() => {});
+                    staffVerifiedRole = null;
+                    showToast("Akun tidak memiliki hak akses Staff/Admin.", "error");
+                    return;
                 }
+
+                staffVerifiedRole = role;
+                sessionStorage.removeItem('pmbm_userId');
+                sessionStorage.removeItem('pmbm_userWa');
+                startStaffApplicantsSync();
+                switchView(role);
+                showToast(role === 'ASESMEN' ? "Login Evaluator Asesmen Berhasil!" : "Login Admin Utama Berhasil!");
             } catch (err) {
                 console.error("Staff Login Error:", err);
                 showToast("Email atau Kata Sandi Staff salah!", "error");
@@ -2039,13 +2386,21 @@
         }
 
         // ==========================================================
-        // 3. REGISTRASI CALON MURID BARU (VALIDASI DUPLIKAT & KONTINU)
+        // 3. REGISTRASI CALON MURID BARU (VALIDASI DUPLIKAT & GELOMBANG BERJALAN)
         // ==========================================================
         function openRegisterModal() {
-            const hasOpen = wavesList.some(w => w.status === 'OPEN');
-            if (!hasOpen) {
-                showToast("Pendaftaran ditutup karena seluruh gelombang telah berakhir!", "error");
+            const runningWave = getRunningWave();
+            if (!runningWave) {
+                showToast("Pendaftaran ditutup karena gelombang sudah berakhir atau kuota penuh!", "error");
                 return;
+            }
+            const banner = document.getElementById('regActiveWaveBanner');
+            if (banner) {
+                const quotaText = getWaveQuotaText(runningWave);
+                const quotaPart = quotaText
+                    ? `Kuota: ${quotaText}`
+                    : `Sisa kuota: ${getWaveRemainingQuota(runningWave)} siswa`;
+                banner.innerText = `Mendaftar di: ${runningWave.name} (${formatDateReadable(runningWave.startDate)} - ${formatDateReadable(runningWave.endDate)}) • ${quotaPart}`;
             }
             const modal = document.getElementById('modalRegisterAccount');
             if (modal) {
@@ -2055,11 +2410,11 @@
             }
         }
 
-        function handleNewAccountRegister(e) {
+        async function handleNewAccountRegister(e) {
             e.preventDefault();
-            const activeWave = getActiveWave();
-            if (!activeWave || activeWave.status !== 'OPEN') {
-                showToast("Maaf, pendaftaran sedang ditutup!", "error");
+            const runningWave = getRunningWave();
+            if (!runningWave) {
+                showToast("Maaf, tidak ada gelombang pendaftaran yang sedang berjalan!", "error");
                 closeModal('modalRegisterAccount');
                 return;
             }
@@ -2068,64 +2423,114 @@
             const nik = document.getElementById('regNikMurid').value.trim();
             const ortu = document.getElementById('regNamaOrtu').value.trim();
             const wa = document.getElementById('regWaOrtu').value.trim();
+            const normWa = normalizePhone(wa);
 
-            // Pengecekan NIK & No WA duplikat
-            const duplicate = applicantsData.find(a => a.nik === nik || (a.wa && a.wa === wa));
-            if (duplicate) {
-                showToast(`Peringatan: NIK atau No. WA sudah terdaftar dengan No. Reg ${duplicate.id}! Silakan langsung login.`, "warning");
+            if (!nama || !nik || !ortu || normWa.length < 8) {
+                showToast("Mohon lengkapi seluruh data dan No. WhatsApp minimal 8 digit.", "error");
                 return;
             }
 
-            globalCounter++;
-            const newRegId = `PMBM-2027-${String(globalCounter).padStart(3, '0')}`;
+            const submitBtn = e.target.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
 
-            const newApplicant = {
-                id: newRegId,
-                waveId: activeWave.id,
-                name: nama,
-                nickname: nama.split(' ')[0] || nama,
-                gender: 'Laki-laki',
-                birthPlace: 'Banjarmasin',
-                birthDate: '2019-01-01',
-                sekolahAsal: '-',
-                statusAbk: 'Non-ABK / Reguler',
-                detailAbk: '',
-                nik: nik,
-                ayah: ortu,
-                pekerjaanAyah: '-',
-                penghasilanAyah: '2 - 5 Juta',
-                ibu: '-',
-                pekerjaanIbu: '-',
-                penghasilanIbu: '< 2 Juta',
-                wa: wa,
-                alamat: 'Banjarmasin',
-                paymentStatus: 'UNPAID',
-                paymentFile: null,
-                paymentFileUrl: null,
-                formCompleted: false,
-                kkFileName: null,
-                kkFileBase64: null,
-                aktaFileName: null,
-                aktaFileBase64: null,
-                abkSuratName: null,
-                abkSuratBase64: null,
-                scheduleDate: null,
-                scheduleTime: null,
-                scheduleLoc: null,
-                finalStatus: 'MENUNGGU',
-                scoreCompleted: false
-            };
+            try {
+                if (window.is_preview) {
+                    const duplicate = applicantsData.find(a => a.nik === nik);
+                    if (duplicate) {
+                        showToast(`Peringatan: NIK sudah terdaftar dengan No. Reg ${duplicate.id}! Silakan langsung login.`, "warning");
+                        return;
+                    }
+                    let nextCounter = globalCounter;
+                    let newRegId = '';
+                    do {
+                        nextCounter++;
+                        newRegId = `PMBM-2027-${String(nextCounter).padStart(3, '0')}`;
+                    } while (applicantsData.some(a => a.id === newRegId));
+                    globalCounter = nextCounter;
 
-            applicantsData.unshift(newApplicant);
-            saveApplicantToFirestore(newApplicant);
-            saveSettingsToFirestore();
+                    const newApplicant = buildNewApplicantObject(newRegId, runningWave, nama, nik, ortu, wa);
+                    applicantsData.unshift(newApplicant);
+                    waveCounts[runningWave.id] = (Number(waveCounts[runningWave.id]) || 0) + 1;
+                    closeModal('modalRegisterAccount');
+                    e.target.reset();
+                    loggedInUserId = newRegId;
+                    switchView('USER');
+                    showToast(`Akun berhasil dibuat di ${runningWave.name}! No. Reg: ${newRegId}`);
+                    return;
+                }
 
-            closeModal('modalRegisterAccount');
-            e.target.reset();
+                const dupSnap = await window.getDocs(window.query(
+                    window.collection(window.db, "applicants"),
+                    window.where("nik", "==", nik),
+                    window.limit(1)
+                ));
+                if (!dupSnap.empty) {
+                    const existingId = dupSnap.docs[0].id;
+                    showToast(`Peringatan: NIK sudah terdaftar dengan No. Reg ${existingId}! Silakan langsung login.`, "warning");
+                    return;
+                }
 
-            loggedInUserId = newRegId;
-            switchView('USER');
-            showToast(`Akun berhasil dibuat! No. Reg: ${newRegId}`);
+                const settingsRef = window.doc(window.db, "settings", "config");
+                const result = await window.runTransaction(window.db, async (tx) => {
+                    const cfgSnap = await tx.get(settingsRef);
+                    const cfg = cfgSnap.exists() ? cfgSnap.data() : {};
+                    const serverWaves = (Array.isArray(cfg.waves) && cfg.waves.length > 0)
+                        ? cfg.waves
+                        : JSON.parse(JSON.stringify(wavesList));
+                    const serverBank = cfg.bank || bankSettings;
+                    const serverCounts = Object.assign({}, cfg.waveCounts || {});
+                    const targetWave = getRunningWave(getTodayLocalISO(), serverWaves, serverCounts);
+                    if (!targetWave) {
+                        throw new Error("NO_OPEN_WAVE");
+                    }
+
+                    let nextCounter = Number(cfg.globalCounter) || 0;
+                    let regId = '';
+                    let applicantRef = null;
+                    do {
+                        nextCounter++;
+                        regId = `PMBM-2027-${String(nextCounter).padStart(3, '0')}`;
+                        applicantRef = window.doc(window.db, "applicants", regId);
+                        const existingDoc = await tx.get(applicantRef);
+                        if (!existingDoc.exists()) break;
+                    } while (true);
+
+                    const applicantObj = buildNewApplicantObject(regId, targetWave, nama, nik, ortu, wa);
+                    serverCounts[targetWave.id] = (Number(serverCounts[targetWave.id]) || 0) + 1;
+                    tx.set(applicantRef, applicantObj);
+                    tx.set(settingsRef, {
+                        waves: serverWaves,
+                        bank: serverBank,
+                        globalCounter: nextCounter,
+                        waveCounts: serverCounts
+                    }, { merge: true });
+                    return { applicantObj, targetWave, nextCounter, serverCounts };
+                });
+
+                globalCounter = result.nextCounter;
+                waveCounts = result.serverCounts;
+                staffVerifiedRole = null;
+                loggedInUserId = result.applicantObj.id;
+                applicantsData = [result.applicantObj];
+                sessionStorage.setItem('pmbm_userId', result.applicantObj.id);
+                sessionStorage.setItem('pmbm_userWa', normWa);
+                startSingleUserSync(result.applicantObj.id);
+
+                closeModal('modalRegisterAccount');
+                e.target.reset();
+                switchView('USER');
+                showToast(`Akun berhasil dibuat di ${result.targetWave.name}! No. Reg: ${result.applicantObj.id}`);
+            } catch (err) {
+                console.error("Register Error:", err);
+                if (err && err.message === 'NO_OPEN_WAVE') {
+                    showToast("Maaf, gelombang pendaftaran baru saja ditutup atau kuota terpenuhi!", "error");
+                    closeModal('modalRegisterAccount');
+                } else {
+                    showToast("Gagal membuat akun. Periksa koneksi internet dan coba lagi.", "error");
+                }
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
         }
 
         // ==========================================================
@@ -2143,54 +2548,112 @@
             }
         }
 
-        function demoUnlockForm() {
+        async function demoUnlockForm() {
+            if (!window.is_preview) return;
             const user = applicantsData.find(a => a.id === loggedInUserId);
             if (user) {
+                const prev = user.paymentStatus;
                 user.paymentStatus = 'VERIFIED';
-                saveApplicantToFirestore(user);
+                user.paymentRejected = false;
+                const saved = await saveApplicantToFirestore(user);
+                if (!saved) {
+                    user.paymentStatus = prev;
+                    return;
+                }
                 updateUserViewState();
-                showToast("Simulasi bypass: Pembayaran Rp 200k berhasil diverifikasi!");
+                showToast("Simulasi bypass: Pembayaran berhasil diverifikasi!");
             }
         }
 
-        function handlePaymentProofUpload(e) {
+        async function handlePaymentProofUpload(e) {
             const file = e.target.files[0];
             if (!file) return;
 
-            if (file.size > 800 * 1024) {
-                showToast("Gagal: Ukuran file bukti transfer maksimal 800KB!", "error");
-                e.target.value = "";
-                return;
+            try {
+                const processed = await processUploadFile(file);
+                const user = applicantsData.find(a => a.id === loggedInUserId);
+                if (!user) return;
+                const prevSnapshot = {
+                    paymentStatus: user.paymentStatus,
+                    paymentFile: user.paymentFile,
+                    paymentFileUrl: user.paymentFileUrl,
+                    paymentTime: user.paymentTime,
+                    paymentRejected: user.paymentRejected
+                };
+                user.paymentStatus = 'PENDING';
+                user.paymentFile = processed.name;
+                user.paymentFileUrl = processed.base64;
+                user.paymentTime = new Date().toLocaleString('id-ID');
+                user.paymentRejected = false;
+                const saved = await saveApplicantToFirestore(user);
+                if (!saved) {
+                    Object.assign(user, prevSnapshot);
+                    e.target.value = '';
+                    return;
+                }
+                updateUserViewState();
+                showToast("Bukti pembayaran berhasil diunggah! Menunggu verifikasi admin.");
+            } catch (err) {
+                e.target.value = '';
+                showToast(`Gagal: ${err.message}`, "error");
+            }
+        }
+
+        function showPaymentProofModal(url, showAdminActions) {
+            const modal = document.getElementById('modalPaymentProof');
+            const img = document.getElementById('modalPaymentImage');
+            const pdf = document.getElementById('modalPaymentPdf');
+            const extBtn = document.getElementById('modalPaymentExternalBtn');
+            const actions = document.getElementById('modalPaymentActions');
+
+            if (activePaymentBlobUrl) {
+                URL.revokeObjectURL(activePaymentBlobUrl);
+                activePaymentBlobUrl = null;
+            }
+            currentPaymentModalUrl = url || null;
+
+            const isPdf = typeof url === 'string' && url.startsWith('data:application/pdf');
+            if (isPdf) {
+                activePaymentBlobUrl = dataUrlToBlobUrl(url);
+                if (img) img.classList.add('hidden');
+                if (pdf) {
+                    pdf.src = activePaymentBlobUrl || 'about:blank';
+                    pdf.classList.remove('hidden');
+                }
+            } else {
+                if (pdf) {
+                    pdf.src = 'about:blank';
+                    pdf.classList.add('hidden');
+                }
+                if (img) {
+                    img.src = url;
+                    img.classList.remove('hidden');
+                }
             }
 
-            const reader = new FileReader();
-            reader.onload = function(evt) {
-                const user = applicantsData.find(a => a.id === loggedInUserId);
-                if (user) {
-                    user.paymentStatus = 'PENDING';
-                    user.paymentFile = file.name;
-                    user.paymentFileUrl = evt.target.result;
-                    user.paymentTime = new Date().toLocaleString('id-ID');
-                    saveApplicantToFirestore(user);
-                    updateUserViewState();
-                    showToast("Bukti pembayaran berhasil diunggah! Menunggu verifikasi admin.");
-                }
-            };
-            reader.readAsDataURL(file);
+            if (extBtn) {
+                if (url) extBtn.classList.remove('hidden');
+                else extBtn.classList.add('hidden');
+            }
+            if (actions) {
+                if (showAdminActions) actions.classList.remove('hidden');
+                else actions.classList.add('hidden');
+            }
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function openCurrentPaymentInNewTab() {
+            openDataUrlSafely(currentPaymentModalUrl);
         }
 
         function previewPaymentFile() {
             const user = applicantsData.find(a => a.id === loggedInUserId);
             if (user && user.paymentFileUrl) {
-                const modal = document.getElementById('modalPaymentProof');
-                const img = document.getElementById('modalPaymentImage');
-                const ext = document.getElementById('modalPaymentExternalLink');
-                const actions = document.getElementById('modalPaymentActions');
-                if (img) img.src = user.paymentFileUrl;
-                if (ext) { ext.href = user.paymentFileUrl; ext.classList.remove('hidden'); }
-                if (actions) actions.classList.add('hidden');
-                if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
-                if (window.lucide) lucide.createIcons();
+                showPaymentProofModal(user.paymentFileUrl, false);
             } else {
                 showToast("Belum ada bukti pembayaran diunggah.", "warning");
             }
@@ -2200,11 +2663,28 @@
             const user = applicantsData.find(a => a.id === loggedInUserId);
             if (!user) return;
 
-            // Sambutan dinamis
+            // Sambutan & info gelombang milik pendaftar
             const greeting = document.getElementById('userWelcomeGreeting');
             if (greeting) {
                 greeting.innerText = `Selamat Datang, Bapak/Ibu Wali dari ${user.name}!`;
             }
+
+            const userWave = wavesList.find(w => w.id === user.waveId) || getDisplayWave();
+            const userWaveBadge = document.getElementById('userWaveBadge');
+            const userQuotaText = document.getElementById('userQuotaText');
+            const userPayWaveLabel = document.getElementById('userPaymentWaveLabel');
+            const userPayFee = document.getElementById('userPaymentFee');
+            const lockOverlayFee = document.getElementById('lockOverlayFee');
+            const feeVal = userWave ? (Number(userWave.fee) || 200000) : 200000;
+            const formattedFee = `Rp ${feeVal.toLocaleString('id-ID')}`;
+
+            if (userWaveBadge && userWave) {
+                userWaveBadge.innerText = `${userWave.name} (${formatDateReadable(userWave.startDate)} - ${formatDateReadable(userWave.endDate)})`;
+            }
+            if (userQuotaText && userWave) userQuotaText.innerText = formatUserQuotaBadgeText(userWave);
+            if (userPayWaveLabel && userWave) userPayWaveLabel.innerText = userWave.name;
+            if (userPayFee) userPayFee.innerText = formattedFee;
+            if (lockOverlayFee) lockOverlayFee.innerText = formattedFee;
 
             // Status Badge
             const statusBadge = document.getElementById('userStatusBadge');
@@ -2221,7 +2701,9 @@
                 }
             }
 
-            // Pipeline 5-Step
+            // Reset Pipeline 5-Step sebelum menerapkan status user aktif
+            const defaultBadgeCls = "w-7 h-7 rounded-full bg-emerald-700 text-emerald-300 font-bold flex items-center justify-center text-xs mb-1.5";
+            const doneBadgeCls = "w-7 h-7 rounded-full bg-emerald-400 text-slate-900 font-bold flex items-center justify-center text-xs mb-1.5";
             const step2Badge = document.getElementById('step2Badge');
             const step2Sub = document.getElementById('step2Subtext');
             const step3Badge = document.getElementById('step3Badge');
@@ -2231,8 +2713,17 @@
             const step5Badge = document.getElementById('step5Badge');
             const step5Sub = document.getElementById('step5Subtext');
 
+            if (step2Badge) { step2Badge.className = defaultBadgeCls; step2Badge.innerText = "2"; }
+            if (step2Sub) step2Sub.innerText = "Perlu Tindakan";
+            if (step3Badge) { step3Badge.className = defaultBadgeCls; step3Badge.innerText = "3"; }
+            if (step3Sub) step3Sub.innerText = "Terkunci";
+            if (step4Badge) { step4Badge.className = defaultBadgeCls; step4Badge.innerText = "4"; }
+            if (step4Sub) step4Sub.innerText = "Belum Dijadwalkan";
+            if (step5Badge) { step5Badge.className = defaultBadgeCls; step5Badge.innerText = "5"; }
+            if (step5Sub) step5Sub.innerText = "Menunggu";
+
             if (user.paymentStatus === 'VERIFIED') {
-                if (step2Badge) { step2Badge.className = "w-7 h-7 rounded-full bg-emerald-400 text-slate-900 font-bold flex items-center justify-center text-xs mb-1.5"; step2Badge.innerText = "✓"; }
+                if (step2Badge) { step2Badge.className = doneBadgeCls; step2Badge.innerText = "✓"; }
                 if (step2Sub) step2Sub.innerText = "Lunas";
             } else if (user.paymentStatus === 'PENDING') {
                 if (step2Badge) { step2Badge.className = "w-7 h-7 rounded-full bg-amber-400 text-slate-900 font-bold flex items-center justify-center text-xs mb-1.5"; step2Badge.innerText = "⏳"; }
@@ -2240,7 +2731,7 @@
             }
 
             if (user.formCompleted) {
-                if (step3Badge) { step3Badge.className = "w-7 h-7 rounded-full bg-emerald-400 text-slate-900 font-bold flex items-center justify-center text-xs mb-1.5"; step3Badge.innerText = "✓"; }
+                if (step3Badge) { step3Badge.className = doneBadgeCls; step3Badge.innerText = "✓"; }
                 if (step3Sub) step3Sub.innerText = "Terkirim";
             } else if (user.paymentStatus === 'VERIFIED') {
                 if (step3Badge) { step3Badge.className = "w-7 h-7 rounded-full bg-blue-400 text-slate-900 font-bold flex items-center justify-center text-xs mb-1.5"; step3Badge.innerText = "3"; }
@@ -2248,21 +2739,22 @@
             }
 
             if (user.scheduleDate) {
-                if (step4Badge) { step4Badge.className = "w-7 h-7 rounded-full bg-emerald-400 text-slate-900 font-bold flex items-center justify-center text-xs mb-1.5"; step4Badge.innerText = "✓"; }
+                if (step4Badge) { step4Badge.className = doneBadgeCls; step4Badge.innerText = "✓"; }
                 if (step4Sub) step4Sub.innerText = formatDateReadable(user.scheduleDate);
             }
 
             if (user.finalStatus && user.finalStatus !== 'MENUNGGU') {
-                if (step5Badge) { step5Badge.className = "w-7 h-7 rounded-full bg-emerald-400 text-slate-900 font-bold flex items-center justify-center text-xs mb-1.5"; step5Badge.innerText = "★"; }
+                if (step5Badge) { step5Badge.className = doneBadgeCls; step5Badge.innerText = "★"; }
                 if (step5Sub) step5Sub.innerText = user.finalStatus;
             }
 
             // Gembok Formulir
+            clearTimeout(overlayHideTimer);
             const overlay = document.getElementById('formLockOverlay');
             if (overlay) {
                 if (user.paymentStatus === 'VERIFIED') {
                     overlay.classList.add('opacity-0', 'pointer-events-none');
-                    setTimeout(() => overlay.classList.add('hidden'), 300);
+                    overlayHideTimer = setTimeout(() => overlay.classList.add('hidden'), 300);
                 } else {
                     overlay.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
                 }
@@ -2271,10 +2763,12 @@
             // Status Upload Bukti Bayar
             const uploadBox = document.getElementById('paymentUploadBox');
             const uploadedBox = document.getElementById('paymentUploadedBox');
+            const rejectedNotice = document.getElementById('paymentRejectedNotice');
             const fileName = document.getElementById('paymentFileName');
             const uploadTime = document.getElementById('paymentUploadedTime');
 
-            if (user.paymentFileUrl || user.paymentFile) {
+            const hasUploadedProof = user.paymentStatus !== 'UNPAID' && (user.paymentFileUrl || user.paymentFile);
+            if (hasUploadedProof) {
                 if (uploadBox) uploadBox.classList.add('hidden');
                 if (uploadedBox) uploadedBox.classList.remove('hidden');
                 if (fileName) fileName.innerText = user.paymentFile || "bukti_transfer.jpg";
@@ -2282,6 +2776,15 @@
             } else {
                 if (uploadBox) uploadBox.classList.remove('hidden');
                 if (uploadedBox) uploadedBox.classList.add('hidden');
+                const payInput = document.getElementById('filePaymentProof');
+                if (payInput) payInput.value = '';
+            }
+            if (rejectedNotice) {
+                if (user.paymentStatus === 'UNPAID' && user.paymentRejected) {
+                    rejectedNotice.classList.remove('hidden');
+                } else {
+                    rejectedNotice.classList.add('hidden');
+                }
             }
 
             // Jadwal Asesmen
@@ -2313,7 +2816,7 @@
                             <i data-lucide="award" class="w-8 h-8 text-emerald-600 mx-auto"></i>
                             <h4 class="font-black text-sm text-emerald-800">SELAMAT! ANDA DINYATAKAN LULUS</h4>
                             <p class="text-[11px] text-emerald-700">Silakan unduh Surat Keterangan Lulus (SKL) resmi untuk registrasi ulang.</p>
-                            <button onclick="printSkl('${user.id}')" class="mt-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 mx-auto">
+                            <button onclick="printSkl('${escapeHtml(user.id)}')" class="mt-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 mx-auto">
                                 <i data-lucide="printer" class="w-4 h-4"></i> Cetak Surat Kelulusan (SKL)
                             </button>
                         `;
@@ -2330,11 +2833,23 @@
                 if (resCard) resCard.classList.add('hidden');
             }
 
-            // Sinkronisasi data form agar tidak menimpa jika sedang fokus
+            if (lastSyncedUserId !== user.id) {
+                lastSyncedUserId = user.id;
+                ['fileKk', 'fileAkta', 'fileAbkSurat', 'filePaymentProof'].forEach(fid => {
+                    const inp = document.getElementById(fid);
+                    if (inp) inp.value = '';
+                });
+            }
+
+            // Sinkronisasi data form tanpa menimpa field yang sedang fokus dan tetap mereset field kosong
             const setIfPresent = (id, val) => {
                 const el = document.getElementById(id);
-                if (el && document.activeElement !== el && val !== undefined && val !== null) {
-                    el.value = val;
+                if (!el || document.activeElement === el) return;
+                if (el.tagName === 'SELECT') {
+                    const hasOpt = val !== undefined && val !== null && Array.from(el.options).some(o => o.value === String(val));
+                    el.value = hasOpt ? String(val) : (el.options[0]?.value ?? '');
+                } else {
+                    el.value = (val !== undefined && val !== null) ? val : '';
                 }
             };
 
@@ -2361,6 +2876,21 @@
 
             toggleAbkDetailInput();
 
+            const abkUploadBox = document.getElementById('abkUploadBox');
+            const abkUploadedBox = document.getElementById('abkUploadedBox');
+            const abkFileNameEl = document.getElementById('abkFileName');
+            if (user.abkSuratBase64) {
+                tempAbkSuratFile = { name: user.abkSuratName || 'surat_medis', base64: user.abkSuratBase64 };
+                if (abkUploadBox) abkUploadBox.classList.add('hidden');
+                if (abkUploadedBox) abkUploadedBox.classList.remove('hidden');
+                if (abkFileNameEl) abkFileNameEl.innerText = user.abkSuratName || 'surat_medis';
+            } else {
+                tempAbkSuratFile = null;
+                if (abkUploadBox) abkUploadBox.classList.remove('hidden');
+                if (abkUploadedBox) abkUploadedBox.classList.add('hidden');
+                if (abkFileNameEl) abkFileNameEl.innerText = '';
+            }
+
             const kkStat = document.getElementById('kkFileStatus');
             if (kkStat) kkStat.innerText = user.kkFileName ? `✓ Tersimpan: ${user.kkFileName}` : 'Belum ada file dipilih';
 
@@ -2370,14 +2900,19 @@
             if (window.lucide) lucide.createIcons();
         }
 
-        function handleFormSubmit(e) {
+        async function handleFormSubmit(e) {
             e.preventDefault();
             const user = applicantsData.find(a => a.id === loggedInUserId);
             if (!user) return;
 
+            const prevCompleted = user.formCompleted;
             captureCurrentFormValues(user);
             user.formCompleted = true;
-            saveApplicantToFirestore(user);
+            const saved = await saveApplicantToFirestore(user);
+            if (!saved) {
+                user.formCompleted = prevCompleted;
+                return;
+            }
             updateUserViewState();
             showToast("Formulir pendaftaran berhasil disimpan dan dikirim!");
         }
@@ -2402,14 +2937,12 @@
             const search = (document.getElementById('adminSearchInput')?.value || '').toLowerCase();
             const waveFilter = document.getElementById('adminWaveFilter')?.value || 'ALL';
 
-            // Update statistik
             const statTotal = document.getElementById('statTotal');
             const statPending = document.getElementById('statPendingPay');
             const statReady = document.getElementById('statReadyAssess');
             const statReadySub = document.getElementById('statReadyAssessSubtext');
             const statPassed = document.getElementById('statPassed');
 
-            // Sinkronisasi presisi: setiap murid yang telah memiliki jadwal aktif otomatis terhitung
             const scheduledApplicants = applicantsData.filter(a => 
                 a.scheduleDate && 
                 String(a.scheduleDate).trim() !== '' && 
@@ -2417,7 +2950,6 @@
                 a.finalStatus !== 'TIDAK LULUS'
             );
 
-            // Murid terverifikasi yang masih mengantre belum dijadwalkan
             const waitingSchedule = applicantsData.filter(a => 
                 a.paymentStatus === 'VERIFIED' && 
                 (!a.scheduleDate || String(a.scheduleDate).trim() === '') && 
@@ -2426,6 +2958,19 @@
             );
 
             if (statTotal) statTotal.innerText = applicantsData.length;
+            const statByWave = document.getElementById('statTotalByWave');
+            if (statByWave) {
+                const waveIds = new Set(wavesList.map(w => w.id));
+                const waveRows = wavesList.map(w => {
+                    const count = applicantsData.filter(a => a.waveId === w.id).length;
+                    return `<div class="flex items-center justify-between gap-2"><span class="truncate">${escapeHtml(w.name)}</span><span class="font-bold text-slate-800 shrink-0">${count}</span></div>`;
+                });
+                const otherCount = applicantsData.filter(a => !waveIds.has(a.waveId)).length;
+                if (otherCount > 0) {
+                    waveRows.push(`<div class="flex items-center justify-between gap-2 text-amber-700"><span class="truncate">Lainnya</span><span class="font-bold shrink-0">${otherCount}</span></div>`);
+                }
+                statByWave.innerHTML = waveRows.join('');
+            }
             if (statPending) statPending.innerText = applicantsData.filter(a => a.paymentStatus === 'PENDING').length;
             if (statReady) statReady.innerText = scheduledApplicants.length;
             if (statReadySub) {
@@ -2435,7 +2980,6 @@
             }
             if (statPassed) statPassed.innerText = applicantsData.filter(a => a.finalStatus === 'LULUS').length;
 
-            // Filter data
             const filtered = applicantsData.filter(app => {
                 const matchSearch = (app.name && app.name.toLowerCase().includes(search)) ||
                                     (app.id && app.id.toLowerCase().includes(search)) ||
@@ -2454,65 +2998,73 @@
             }
 
             tbody.innerHTML = filtered.map(app => {
-                // Status Bayar Tag
+                const safeId = escapeHtml(app.id);
+                const hasWaveInList = wavesList.some(w => w.id === app.waveId);
+                const waveOptions = (!hasWaveInList && app.waveId
+                    ? `<option value="${escapeHtml(app.waveId)}" selected>${escapeHtml(app.waveName || app.waveId)}</option>`
+                    : '') + wavesList.map(w =>
+                    `<option value="${escapeHtml(w.id)}" ${app.waveId === w.id ? 'selected' : ''}>${escapeHtml(w.name)}</option>`
+                ).join('');
+
                 let payTag = `<span class="px-2.5 py-1 bg-slate-100 text-slate-500 rounded-lg text-[11px] font-bold">Belum Bayar</span>`;
                 if (app.paymentStatus === 'PENDING') {
-                    payTag = `<button onclick="openPaymentModal('${app.id}')" class="px-2.5 py-1 bg-amber-100 text-amber-800 hover:bg-amber-200 rounded-lg text-[11px] font-bold flex items-center gap-1">
+                    payTag = `<button onclick="openPaymentModal('${safeId}')" class="px-2.5 py-1 bg-amber-100 text-amber-800 hover:bg-amber-200 rounded-lg text-[11px] font-bold flex items-center gap-1">
                                 <i data-lucide="clock" class="w-3.5 h-3.5"></i> Perlu Verifikasi
                               </button>`;
                 } else if (app.paymentStatus === 'VERIFIED') {
-                    payTag = `<button onclick="openPaymentModal('${app.id}')" class="px-2 py-1 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 rounded-lg text-[11px] font-bold flex items-center gap-1">
-                                <i data-lucide="check" class="w-3 h-3"></i> Rp 200k Terverifikasi
+                    payTag = `<button onclick="openPaymentModal('${safeId}')" class="px-2 py-1 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 rounded-lg text-[11px] font-bold flex items-center gap-1">
+                                <i data-lucide="check" class="w-3 h-3"></i> Terverifikasi
                               </button>`;
                 }
 
-                // Berkas Tag
                 const kkBtn = app.kkFileBase64 ? 
-                    `<button onclick="previewBase64File('${app.kkFileBase64}')" class="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 text-[10px] font-semibold flex items-center gap-0.5"><i data-lucide="file-text" class="w-3 h-3"></i> KK</button>` : 
+                    `<button onclick="previewApplicantFile('${safeId}', 'kkFileBase64')" class="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 text-[10px] font-semibold flex items-center gap-0.5"><i data-lucide="file-text" class="w-3 h-3"></i> KK</button>` : 
                     `<span class="text-slate-300 text-[10px]">-</span>`;
                 const aktaBtn = app.aktaFileBase64 ? 
-                    `<button onclick="previewBase64File('${app.aktaFileBase64}')" class="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 text-[10px] font-semibold flex items-center gap-0.5"><i data-lucide="file-text" class="w-3 h-3"></i> Akta</button>` : 
+                    `<button onclick="previewApplicantFile('${safeId}', 'aktaFileBase64')" class="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 text-[10px] font-semibold flex items-center gap-0.5"><i data-lucide="file-text" class="w-3 h-3"></i> Akta</button>` : 
                     `<span class="text-slate-300 text-[10px]">-</span>`;
                 const abkBtn = app.abkSuratBase64 ? 
-                    `<button onclick="previewBase64File('${app.abkSuratBase64}')" class="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 rounded border border-amber-300 text-amber-800 text-[10px] font-semibold flex items-center gap-0.5"><i data-lucide="file-plus" class="w-3 h-3"></i> Medis</button>` : '';
+                    `<button onclick="previewApplicantFile('${safeId}', 'abkSuratBase64')" class="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 rounded border border-amber-300 text-amber-800 text-[10px] font-semibold flex items-center gap-0.5"><i data-lucide="file-plus" class="w-3 h-3"></i> Medis</button>` : '';
 
-                // Jadwal tag
                 const schedTag = app.scheduleDate ? 
-                    `<button onclick="openScheduleModal('${app.id}')" class="text-blue-600 hover:underline font-bold text-[11px] flex items-center gap-1"><i data-lucide="calendar" class="w-3 h-3"></i> ${formatDateReadable(app.scheduleDate)}</button>` : 
-                    `<button onclick="openScheduleModal('${app.id}')" class="text-slate-400 hover:text-blue-600 text-[11px] flex items-center gap-1"><i data-lucide="calendar-plus" class="w-3 h-3"></i> Atur Jadwal</button>`;
+                    `<button onclick="openScheduleModal('${safeId}')" class="text-blue-600 hover:underline font-bold text-[11px] flex items-center gap-1"><i data-lucide="calendar" class="w-3 h-3"></i> ${escapeHtml(formatDateReadable(app.scheduleDate))}</button>` : 
+                    `<button onclick="openScheduleModal('${safeId}')" class="text-slate-400 hover:text-blue-600 text-[11px] flex items-center gap-1"><i data-lucide="calendar-plus" class="w-3 h-3"></i> Atur Jadwal</button>`;
 
-                // Nilai Asesmen
+                const scoreDisplay = (app.totalScore !== undefined && app.totalScore !== null) ? escapeHtml(app.totalScore) : '-';
                 const scoreTag = app.scoreCompleted ? 
-                    `<div><span class="font-black text-emerald-700">${app.totalScore || 90}</span> <span class="text-[10px] text-slate-500">(${app.recommendation || 'Lulus'})</span></div>` : 
+                    `<div><span class="font-black text-emerald-700">${scoreDisplay}</span> <span class="text-[10px] text-slate-500">(${escapeHtml(app.recommendation || 'Lulus')})</span></div>` : 
                     `<span class="text-slate-400 italic text-[11px]">Belum Diuji</span>`;
 
-                // Keputusan Akhir
                 const statusOptions = ['MENUNGGU', 'LULUS', 'TIDAK LULUS'].map(st => 
                     `<option value="${st}" ${app.finalStatus === st ? 'selected' : ''}>${st === 'MENUNGGU' ? '⏳ Menunggu' : (st === 'LULUS' ? '✓ Lulus' : '✗ Tidak Lulus')}</option>`
                 ).join('');
 
-                // Tombol Cetak Dokumen Cerdas
                 let printBtn = '';
                 if (app.finalStatus === 'LULUS') {
-                    printBtn = `<button onclick="printSkl('${app.id}')" class="p-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition" title="Cetak Surat Kelulusan (SKL)">
+                    printBtn = `<button onclick="printSkl('${safeId}')" class="p-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition" title="Cetak Surat Kelulusan (SKL)">
                                     <i data-lucide="award" class="w-4 h-4"></i>
                                 </button>`;
                 } else if (app.scheduleDate) {
-                    printBtn = `<button onclick="printKartuUjian('${app.id}')" class="p-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg border border-blue-200 transition" title="Cetak Kartu Observasi">
+                    printBtn = `<button onclick="printKartuUjian('${safeId}')" class="p-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg border border-blue-200 transition" title="Cetak Kartu Observasi">
                                     <i data-lucide="printer" class="w-4 h-4"></i>
                                 </button>`;
                 }
 
                 return `
                     <tr class="hover:bg-slate-50/80 transition">
-                        <td class="p-3.5 font-mono font-bold text-slate-700">${app.id}</td>
-                        <td class="p-3.5">
-                            <p class="font-bold text-slate-900">${app.name}</p>
-                            <p class="text-[10px] text-slate-400">NIK: ${app.nik || '-'} | ${app.statusAbk || 'Non-ABK'}</p>
+                        <td class="p-3.5 font-mono font-bold text-slate-700">
+                            <div>${safeId}</div>
+                            <select onchange="updateApplicantWave('${safeId}', this.value)" title="Ubah Gelombang Pendaftar" class="mt-1 max-w-[155px] text-[10px] font-sans font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-1.5 py-0.5 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                                ${waveOptions}
+                            </select>
                         </td>
                         <td class="p-3.5">
-                            <p class="font-semibold text-slate-800">${app.ayah || '-'}</p>
-                            <p class="text-[10px] text-emerald-600 font-mono">${app.wa || '-'}</p>
+                            <p class="font-bold text-slate-900">${escapeHtml(app.name)}</p>
+                            <p class="text-[10px] text-slate-400">NIK: ${escapeHtml(app.nik || '-')} | ${escapeHtml(app.statusAbk || 'Non-ABK')}</p>
+                        </td>
+                        <td class="p-3.5">
+                            <p class="font-semibold text-slate-800">${escapeHtml(app.ayah || '-')}</p>
+                            <p class="text-[10px] text-emerald-600 font-mono">${escapeHtml(app.wa || '-')}</p>
                         </td>
                         <td class="p-3.5">${payTag}</td>
                         <td class="p-3.5">${schedTag}</td>
@@ -2525,20 +3077,20 @@
                             </div>
                         </td>
                         <td class="p-3.5 text-center">
-                            <select onchange="updateApplicantFinalStatus('${app.id}', this.value)" class="text-[11px] font-bold border border-slate-300 rounded-lg px-2 py-1 bg-white focus:ring-2 focus:ring-emerald-500">
+                            <select onchange="updateApplicantFinalStatus('${safeId}', this.value)" class="text-[11px] font-bold border border-slate-300 rounded-lg px-2 py-1 bg-white focus:ring-2 focus:ring-emerald-500">
                                 ${statusOptions}
                             </select>
                         </td>
                         <td class="p-3.5 text-right">
                             <div class="flex items-center justify-end gap-1.5">
                                 ${printBtn}
-                                <button onclick="openPaymentModal('${app.id}')" class="p-1.5 bg-slate-50 text-slate-600 hover:bg-slate-100 rounded-lg border border-slate-200 transition" title="Lihat Bukti Transfer">
+                                <button onclick="openPaymentModal('${safeId}')" class="p-1.5 bg-slate-50 text-slate-600 hover:bg-slate-100 rounded-lg border border-slate-200 transition" title="Lihat Bukti Transfer">
                                     <i data-lucide="eye" class="w-4 h-4"></i>
                                 </button>
-                                <button onclick="openFormDetailModal('${app.id}')" class="p-1.5 ${app.formCompleted ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border-indigo-200' : 'bg-slate-100 text-slate-400 hover:bg-slate-200 border-slate-200'} rounded-lg border transition" title="Lihat Status & Rincian Formulir">
+                                <button onclick="openFormDetailModal('${safeId}')" class="p-1.5 ${app.formCompleted ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border-indigo-200' : 'bg-slate-100 text-slate-400 hover:bg-slate-200 border-slate-200'} rounded-lg border transition" title="Lihat Status & Rincian Formulir">
                                     <i data-lucide="${app.formCompleted ? 'file-text' : 'file-clock'}" class="w-4 h-4"></i>
                                 </button>
-                                <button onclick="confirmDeleteApplicant('${app.id}')" class="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg border border-rose-200 transition" title="Hapus Data">
+                                <button onclick="confirmDeleteApplicant('${safeId}')" class="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg border border-rose-200 transition" title="Hapus Data">
                                     <i data-lucide="trash-2" class="w-4 h-4"></i>
                                 </button>
                             </div>
@@ -2550,44 +3102,94 @@
             if (window.lucide) lucide.createIcons();
         }
 
-        window.updateApplicantFinalStatus = function(applicantId, newStatus) {
+        window.updateApplicantFinalStatus = async function(applicantId, newStatus) {
             const user = applicantsData.find(a => a.id === applicantId);
-            if (user) {
-                user.finalStatus = newStatus;
-                saveApplicantToFirestore(user);
+            if (!user) return;
+            const prev = user.finalStatus;
+            user.finalStatus = newStatus;
+            const saved = await saveApplicantToFirestore(user);
+            if (!saved) {
+                user.finalStatus = prev;
                 renderAdminTable();
-                showToast(`Status kelulusan ${user.name} diperbarui menjadi: ${newStatus}`);
+                return;
             }
+            renderAdminTable();
+            showToast(`Status kelulusan ${user.name} diperbarui menjadi: ${newStatus}`);
+        };
+
+        window.updateApplicantWave = async function(applicantId, newWaveId) {
+            const user = applicantsData.find(a => a.id === applicantId);
+            const targetWave = wavesList.find(w => w.id === newWaveId);
+            if (!user || !targetWave || user.waveId === targetWave.id) return;
+
+            const prevWaveId = user.waveId;
+            const prevWaveName = user.waveName;
+            user.waveId = targetWave.id;
+            user.waveName = targetWave.name;
+
+            const saved = await saveApplicantToFirestore(user);
+            if (!saved) {
+                user.waveId = prevWaveId;
+                user.waveName = prevWaveName;
+                renderAdminTable();
+                return;
+            }
+
+            const nextCounts = {};
+            applicantsData.forEach(a => {
+                if (a && a.waveId) nextCounts[a.waveId] = (nextCounts[a.waveId] || 0) + 1;
+            });
+            waveCounts = nextCounts;
+            if (!window.is_preview) {
+                await saveSettingsToFirestore();
+            }
+
+            updateWaveDisplay();
+            renderWaveAnnouncement();
+            renderAdminTable();
+            showToast(`Gelombang ${user.name} dipindahkan ke: ${targetWave.name}`);
         };
 
         function openPaymentModal(applicantId) {
             activeModalApplicantId = applicantId;
             const user = applicantsData.find(a => a.id === applicantId);
             if (!user) return;
-
-            const modal = document.getElementById('modalPaymentProof');
-            const img = document.getElementById('modalPaymentImage');
-            const ext = document.getElementById('modalPaymentExternalLink');
-            const actions = document.getElementById('modalPaymentActions');
-
-            const url = user.paymentFileUrl || 'https://placehold.co/400x600/059669/ffffff?text=Bukti+Transfer+BSI+200k';
-            if (img) img.src = url;
-            if (ext) { ext.href = url; ext.classList.remove('hidden'); }
-            if (actions) actions.classList.remove('hidden');
-
-            if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
-            if (window.lucide) lucide.createIcons();
+            const url = user.paymentFileUrl || 'https://placehold.co/400x600/059669/ffffff?text=Belum+Ada+Bukti+Transfer';
+            showPaymentProofModal(url, true);
         }
 
-        function adminVerifyPayment(applicantId, isApproved) {
+        async function adminVerifyPayment(applicantId, isApproved) {
             const user = applicantsData.find(a => a.id === applicantId);
             if (!user) return;
 
-            user.paymentStatus = isApproved ? 'VERIFIED' : 'UNPAID';
-            saveApplicantToFirestore(user);
+            const prevSnapshot = {
+                paymentStatus: user.paymentStatus,
+                paymentFile: user.paymentFile,
+                paymentFileUrl: user.paymentFileUrl,
+                paymentTime: user.paymentTime,
+                paymentRejected: user.paymentRejected
+            };
+
+            if (isApproved) {
+                user.paymentStatus = 'VERIFIED';
+                user.paymentRejected = false;
+            } else {
+                user.paymentStatus = 'UNPAID';
+                user.paymentFile = null;
+                user.paymentFileUrl = null;
+                user.paymentTime = null;
+                user.paymentRejected = true;
+            }
+
+            const saved = await saveApplicantToFirestore(user);
+            if (!saved) {
+                Object.assign(user, prevSnapshot);
+                return;
+            }
+
             closeModal('modalPaymentProof');
             renderAdminTable();
-            showToast(isApproved ? `Pembayaran ${user.name} BERHASIL diverifikasi! Form terbuka.` : `Pembayaran ${user.name} ditolak.`);
+            showToast(isApproved ? `Pembayaran ${user.name} BERHASIL diverifikasi! Form terbuka.` : `Pembayaran ${user.name} ditolak. Wali murid dapat mengunggah ulang bukti transfer.`);
         }
 
         function openScheduleModal(applicantId) {
@@ -2607,15 +3209,24 @@
             if (window.lucide) lucide.createIcons();
         }
 
-        function saveScheduleFromModal() {
+        async function saveScheduleFromModal() {
             const user = applicantsData.find(a => a.id === activeModalApplicantId);
             if (!user) return;
 
+            const prev = {
+                scheduleDate: user.scheduleDate,
+                scheduleTime: user.scheduleTime,
+                scheduleLoc: user.scheduleLoc
+            };
             user.scheduleDate = document.getElementById('inputScheduleDate').value;
             user.scheduleTime = document.getElementById('inputScheduleTime').value;
             user.scheduleLoc = document.getElementById('inputScheduleLoc').value;
 
-            saveApplicantToFirestore(user);
+            const saved = await saveApplicantToFirestore(user);
+            if (!saved) {
+                Object.assign(user, prev);
+                return;
+            }
             closeModal('modalSchedule');
             renderAdminTable();
             if (currentRole === 'ASESMEN') renderAsesmenCandidates();
@@ -2634,12 +3245,24 @@
             if (window.lucide) lucide.createIcons();
         }
 
-        function executeDeleteApplicant() {
+        async function executeDeleteApplicant() {
             if (!activeModalApplicantId) return;
-            applicantsData = applicantsData.filter(a => a.id !== activeModalApplicantId);
+            const target = applicantsData.find(a => a.id === activeModalApplicantId);
 
             if (!window.is_preview && window.db && window.deleteDoc && window.doc) {
-                window.deleteDoc(window.doc(window.db, "applicants", activeModalApplicantId)).catch(console.error);
+                try {
+                    await window.deleteDoc(window.doc(window.db, "applicants", activeModalApplicantId));
+                } catch (err) {
+                    console.error("Delete error:", err);
+                    showToast("Gagal menghapus data dari server.", "error");
+                    return;
+                }
+            }
+
+            applicantsData = applicantsData.filter(a => a.id !== activeModalApplicantId);
+            if (target && target.waveId) {
+                waveCounts[target.waveId] = Math.max(0, (Number(waveCounts[target.waveId]) || 1) - 1);
+                if (!window.is_preview) await saveSettingsToFirestore();
             }
 
             closeModal('modalConfirmDelete');
@@ -2667,40 +3290,41 @@
                 }
             }
 
+            const safeId = escapeHtml(user.id);
             if (content) {
                 content.innerHTML = `
                     <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                         <span class="font-bold text-slate-800 uppercase text-[10px] tracking-wider block">A. Data Calon Murid</span>
                         <div class="grid grid-cols-2 gap-2 text-[11px]">
-                            <div><span class="text-slate-400">NIK:</span> <strong>${user.nik || '-'}</strong></div>
-                            <div><span class="text-slate-400">Panggilan:</span> <strong>${user.nickname || '-'}</strong></div>
-                            <div><span class="text-slate-400">Jenis Kelamin:</span> <strong>${user.gender || '-'}</strong></div>
-                            <div><span class="text-slate-400">Tempat, Tgl Lahir:</span> <strong>${user.birthPlace || '-'}, ${user.birthDate || '-'}</strong></div>
-                            <div><span class="text-slate-400">Sekolah Asal:</span> <strong>${user.sekolahAsal || '-'}</strong></div>
-                            <div><span class="text-slate-400">Status ABK:</span> <strong>${user.statusAbk || 'Non-ABK'}</strong></div>
+                            <div><span class="text-slate-400">NIK:</span> <strong>${escapeHtml(user.nik || '-')}</strong></div>
+                            <div><span class="text-slate-400">Panggilan:</span> <strong>${escapeHtml(user.nickname || '-')}</strong></div>
+                            <div><span class="text-slate-400">Jenis Kelamin:</span> <strong>${escapeHtml(user.gender || '-')}</strong></div>
+                            <div><span class="text-slate-400">Tempat, Tgl Lahir:</span> <strong>${escapeHtml(user.birthPlace || '-')}, ${escapeHtml(user.birthDate || '-')}</strong></div>
+                            <div><span class="text-slate-400">Sekolah Asal:</span> <strong>${escapeHtml(user.sekolahAsal || '-')}</strong></div>
+                            <div><span class="text-slate-400">Status ABK:</span> <strong>${escapeHtml(user.statusAbk || 'Non-ABK')}</strong></div>
                         </div>
-                        ${user.detailAbk ? `<p class="text-[11px] text-amber-900 bg-amber-50 p-2 rounded border border-amber-200 mt-1"><strong>Catatan ABK:</strong> ${user.detailAbk}</p>` : ''}
+                        ${user.detailAbk ? `<p class="text-[11px] text-amber-900 bg-amber-50 p-2 rounded border border-amber-200 mt-1"><strong>Catatan ABK:</strong> ${escapeHtml(user.detailAbk)}</p>` : ''}
                     </div>
 
                     <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                         <span class="font-bold text-slate-800 uppercase text-[10px] tracking-wider block">B. Data Orang Tua / Wali</span>
                         <div class="grid grid-cols-2 gap-2 text-[11px]">
-                            <div><span class="text-slate-400">Nama Ayah:</span> <strong>${user.ayah || '-'}</strong></div>
-                            <div><span class="text-slate-400">Pekerjaan Ayah:</span> <strong>${user.pekerjaanAyah || '-'}</strong></div>
-                            <div><span class="text-slate-400">Gaji/Penghasilan Ayah:</span> <strong class="text-emerald-700">${user.penghasilanAyah || '-'}</strong></div>
-                            <div><span class="text-slate-400">Nama Ibu:</span> <strong>${user.ibu || '-'}</strong></div>
-                            <div><span class="text-slate-400">Pekerjaan Ibu:</span> <strong>${user.pekerjaanIbu || '-'}</strong></div>
-                            <div><span class="text-slate-400">Gaji/Penghasilan Ibu:</span> <strong class="text-emerald-700">${user.penghasilanIbu || '-'}</strong></div>
-                            <div><span class="text-slate-400">No. WhatsApp:</span> <strong>${user.wa || '-'}</strong></div>
-                            <div><span class="text-slate-400">Alamat:</span> <strong>${user.alamat || '-'}</strong></div>
+                            <div><span class="text-slate-400">Nama Ayah:</span> <strong>${escapeHtml(user.ayah || '-')}</strong></div>
+                            <div><span class="text-slate-400">Pekerjaan Ayah:</span> <strong>${escapeHtml(user.pekerjaanAyah || '-')}</strong></div>
+                            <div><span class="text-slate-400">Gaji/Penghasilan Ayah:</span> <strong class="text-emerald-700">${escapeHtml(user.penghasilanAyah || '-')}</strong></div>
+                            <div><span class="text-slate-400">Nama Ibu:</span> <strong>${escapeHtml(user.ibu || '-')}</strong></div>
+                            <div><span class="text-slate-400">Pekerjaan Ibu:</span> <strong>${escapeHtml(user.pekerjaanIbu || '-')}</strong></div>
+                            <div><span class="text-slate-400">Gaji/Penghasilan Ibu:</span> <strong class="text-emerald-700">${escapeHtml(user.penghasilanIbu || '-')}</strong></div>
+                            <div><span class="text-slate-400">No. WhatsApp:</span> <strong>${escapeHtml(user.wa || '-')}</strong></div>
+                            <div><span class="text-slate-400">Alamat:</span> <strong>${escapeHtml(user.alamat || '-')}</strong></div>
                         </div>
                         ${(user.wali || user.pekerjaanWali || user.hubunganWali) ? `
                         <div class="pt-2 mt-2 border-t border-slate-200">
                             <span class="text-[10px] font-bold text-slate-600 block mb-1">Data Wali:</span>
                             <div class="grid grid-cols-3 gap-2 text-[11px]">
-                                <div><span class="text-slate-400">Nama Wali:</span> <strong>${user.wali || '-'}</strong></div>
-                                <div><span class="text-slate-400">Pekerjaan Wali:</span> <strong>${user.pekerjaanWali || '-'}</strong></div>
-                                <div><span class="text-slate-400">Hubungan:</span> <strong>${user.hubunganWali || '-'}</strong></div>
+                                <div><span class="text-slate-400">Nama Wali:</span> <strong>${escapeHtml(user.wali || '-')}</strong></div>
+                                <div><span class="text-slate-400">Pekerjaan Wali:</span> <strong>${escapeHtml(user.pekerjaanWali || '-')}</strong></div>
+                                <div><span class="text-slate-400">Hubungan:</span> <strong>${escapeHtml(user.hubunganWali || '-')}</strong></div>
                             </div>
                         </div>` : ''}
                     </div>
@@ -2708,9 +3332,9 @@
                     <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                         <span class="font-bold text-slate-800 uppercase text-[10px] tracking-wider block">C. Dokumen Lampiran</span>
                         <div class="flex gap-2 flex-wrap">
-                            ${user.kkFileBase64 ? `<button onclick="previewBase64File('${user.kkFileBase64}')" class="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-emerald-700 font-bold hover:bg-slate-100 flex items-center gap-1"><i data-lucide="file" class="w-3.5 h-3.5"></i> Lihat KK</button>` : '<span class="text-slate-400 text-[11px]">KK belum ada</span>'}
-                            ${user.aktaFileBase64 ? `<button onclick="previewBase64File('${user.aktaFileBase64}')" class="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-emerald-700 font-bold hover:bg-slate-100 flex items-center gap-1"><i data-lucide="file" class="w-3.5 h-3.5"></i> Lihat Akta</button>` : '<span class="text-slate-400 text-[11px]">Akta belum ada</span>'}
-                            ${user.abkSuratBase64 ? `<button onclick="previewBase64File('${user.abkSuratBase64}')" class="px-3 py-1.5 bg-white border border-amber-300 rounded-lg text-amber-800 font-bold hover:bg-amber-50 flex items-center gap-1"><i data-lucide="file" class="w-3.5 h-3.5"></i> Lihat Medis</button>` : ''}
+                            ${user.kkFileBase64 ? `<button onclick="previewApplicantFile('${safeId}', 'kkFileBase64')" class="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-emerald-700 font-bold hover:bg-slate-100 flex items-center gap-1"><i data-lucide="file" class="w-3.5 h-3.5"></i> Lihat KK</button>` : '<span class="text-slate-400 text-[11px]">KK belum ada</span>'}
+                            ${user.aktaFileBase64 ? `<button onclick="previewApplicantFile('${safeId}', 'aktaFileBase64')" class="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-emerald-700 font-bold hover:bg-slate-100 flex items-center gap-1"><i data-lucide="file" class="w-3.5 h-3.5"></i> Lihat Akta</button>` : '<span class="text-slate-400 text-[11px]">Akta belum ada</span>'}
+                            ${user.abkSuratBase64 ? `<button onclick="previewApplicantFile('${safeId}', 'abkSuratBase64')" class="px-3 py-1.5 bg-white border border-amber-300 rounded-lg text-amber-800 font-bold hover:bg-amber-50 flex items-center gap-1"><i data-lucide="file" class="w-3.5 h-3.5"></i> Lihat Medis</button>` : ''}
                         </div>
                     </div>
                 `;
@@ -2754,8 +3378,10 @@
             if (startEl && startEl.value) wave.startDate = startEl.value;
             if (endEl && endEl.value) wave.endDate = endEl.value;
             if (quotaEl) {
-                const q = parseInt(quotaEl.value);
-                if (!isNaN(q) && q > 0) wave.totalQuota = q;
+                const rawQuota = quotaEl.value.trim();
+                if (rawQuota !== '') {
+                    wave.totalQuota = isNumericQuota(rawQuota) ? Number(rawQuota) : rawQuota;
+                }
             }
             if (feeEl) {
                 const f = parseInt(feeEl.value);
@@ -2764,40 +3390,10 @@
             if (statusEl && statusEl.value) wave.status = statusEl.value;
         }
 
-        function openGelombangModal() {
-            const modal = document.getElementById('modalGelombang');
-            const sel = document.getElementById('inputGelombangSelect');
-            if (sel) {
-                sel.innerHTML = wavesList.map(w => `<option value="${w.id}">${w.name} (${w.status})</option>`).join('');
-                if (wavesList.some(w => w.id === selectedWaveId)) {
-                    sel.value = selectedWaveId;
-                } else if (wavesList.length > 0) {
-                    selectedWaveId = wavesList[0].id;
-                    sel.value = selectedWaveId;
-                }
-            }
-            onWaveSelectChange();
-
-            const bName = document.getElementById('inputBankName');
-            const bHolder = document.getElementById('inputBankHolder');
-            const bNo = document.getElementById('inputAccountNo');
-            if (bName) bName.value = bankSettings.bankName;
-            if (bHolder) bHolder.value = bankSettings.bankHolder;
-            if (bNo) bNo.value = bankSettings.accountNo;
-
-            if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
-            if (window.lucide) lucide.createIcons();
-        }
-
-        function onWaveSelectChange() {
-            // Amankan data input gelombang aktif sebelum beralih ke gelombang lain
-            saveCurrentWaveModalInputs();
-
-            const sel = document.getElementById('inputGelombangSelect');
-            if (!sel) return;
-            selectedWaveId = sel.value;
+        function populateWaveModalInputs() {
             const wave = wavesList.find(w => w.id === selectedWaveId) || wavesList[0];
             if (!wave) return;
+            selectedWaveId = wave.id;
 
             const nameEl = document.getElementById('inputGelombangName');
             const startEl = document.getElementById('inputGelombangStartDate');
@@ -2819,15 +3415,28 @@
                 endEl.value = wave.endDate || '';
                 endEl.oninput = saveCurrentWaveModalInputs;
             }
-            
-            const totalQ = (wave.totalQuota !== undefined && wave.totalQuota !== null && !isNaN(wave.totalQuota) && wave.totalQuota !== '') ? Number(wave.totalQuota) : 60;
+
+            const registeredInWave = getWaveRegisteredCount(wave.id);
+            const updateQuotaSummary = (val) => {
+                if (!summary) return;
+                const raw = String(val ?? '').trim();
+                if (isNumericQuota(raw)) {
+                    summary.innerText = `Terisi: ${registeredInWave} dari ${Number(raw)}`;
+                } else if (raw !== '') {
+                    summary.innerText = `Terisi: ${registeredInWave} siswa (${raw})`;
+                } else {
+                    summary.innerText = `Terisi: ${registeredInWave} siswa`;
+                }
+            };
+
+            const initialQuotaVal = (wave.totalQuota !== undefined && wave.totalQuota !== null && String(wave.totalQuota).trim() !== '')
+                ? String(wave.totalQuota)
+                : '60';
             if (quotaEl) {
-                quotaEl.value = totalQ;
+                quotaEl.value = initialQuotaVal;
                 quotaEl.oninput = function() {
                     saveCurrentWaveModalInputs();
-                    const currentVal = parseInt(this.value);
-                    const count = applicantsData.filter(a => a.waveId === wave.id).length;
-                    if (summary) summary.innerText = `Terisi: ${count} dari ${!isNaN(currentVal) ? currentVal : '-'}`;
+                    updateQuotaSummary(this.value);
                 };
             }
             if (feeEl) {
@@ -2839,18 +3448,53 @@
                 statusEl.onchange = saveCurrentWaveModalInputs;
             }
 
-            const registeredInWave = applicantsData.filter(a => a.waveId === wave.id).length;
-            if (summary) summary.innerText = `Terisi: ${registeredInWave} dari ${totalQ}`;
+            updateQuotaSummary(initialQuotaVal);
+        }
+
+        function openGelombangModal() {
+            const modal = document.getElementById('modalGelombang');
+            const sel = document.getElementById('inputGelombangSelect');
+            if (sel) {
+                sel.innerHTML = wavesList.map(w => `<option value="${escapeHtml(w.id)}">${escapeHtml(w.name)} (${escapeHtml(w.status)})</option>`).join('');
+                if (wavesList.some(w => w.id === selectedWaveId)) {
+                    sel.value = selectedWaveId;
+                } else if (wavesList.length > 0) {
+                    selectedWaveId = wavesList[0].id;
+                    sel.value = selectedWaveId;
+                }
+            }
+            populateWaveModalInputs();
+
+            const bName = document.getElementById('inputBankName');
+            const bHolder = document.getElementById('inputBankHolder');
+            const bNo = document.getElementById('inputAccountNo');
+            if (bName) bName.value = bankSettings.bankName;
+            if (bHolder) bHolder.value = bankSettings.bankHolder;
+            if (bNo) bNo.value = bankSettings.accountNo;
+
+            if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function onWaveSelectChange() {
+            saveCurrentWaveModalInputs();
+            const sel = document.getElementById('inputGelombangSelect');
+            if (!sel) return;
+            selectedWaveId = sel.value;
+            populateWaveModalInputs();
         }
 
         function addNewWavePrompt() {
             saveCurrentWaveModalInputs();
             const nextIdx = wavesList.length + 1;
+            const today = getTodayLocalISO();
+            const endDt = new Date(Date.now() + 30 * 86400000);
+            const endStr = `${endDt.getFullYear()}-${String(endDt.getMonth() + 1).padStart(2, '0')}-${String(endDt.getDate()).padStart(2, '0')}`;
             const newWave = {
                 id: `wave-${Date.now()}`,
                 name: `Gelombang ${nextIdx} T.A. 2027/2028`,
-                startDate: new Date().toISOString().slice(0, 10),
-                endDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+                startDate: today,
+                endDate: endStr,
                 totalQuota: 60,
                 fee: 200000,
                 status: 'OPEN'
@@ -2872,15 +3516,15 @@
             showToast("Gelombang terpilih berhasil dihapus.");
         }
 
-        function closeAllWavesPrompt() {
+        async function closeAllWavesPrompt() {
             wavesList.forEach(w => w.status = 'CLOSED');
             const selStatus = document.getElementById('inputGelombangStatus');
             if (selStatus) selStatus.value = 'CLOSED';
-            saveGelombangSetting();
+            await saveGelombangSetting();
             showToast("Seluruh gelombang telah resmi DITUTUP!");
         }
 
-        function saveGelombangSetting() {
+        async function saveGelombangSetting() {
             saveCurrentWaveModalInputs();
 
             bankSettings.bankName = document.getElementById('inputBankName').value.trim();
@@ -2893,12 +3537,14 @@
                     localStorage.setItem('pmbm_bankSettings', JSON.stringify(bankSettings));
                 } catch (e) {}
             } else {
-                saveSettingsToFirestore();
+                const saved = await saveSettingsToFirestore();
+                if (!saved) return;
             }
 
             updateWaveDisplay();
             updateBankDisplay();
             renderWaveAnnouncement();
+            if (currentRole === 'ADMIN') renderAdminTable();
             closeModal('modalGelombang');
             showToast("Pengaturan gelombang dan rekening bank berhasil disimpan!");
         }
@@ -2926,11 +3572,11 @@
                 const statusTxt = c.scoreCompleted ? 'Selesai Diuji' : 'Siap Diuji';
 
                 return `
-                    <div onclick="selectAsesmenCandidate('${c.id}')" class="p-3 rounded-xl border transition cursor-pointer ${isSelected ? 'bg-emerald-50/80 border-emerald-500 shadow-sm' : 'bg-slate-50 hover:bg-slate-100 border-slate-200'}">
+                    <div onclick="selectAsesmenCandidate('${escapeHtml(c.id)}')" class="p-3 rounded-xl border transition cursor-pointer ${isSelected ? 'bg-emerald-50/80 border-emerald-500 shadow-sm' : 'bg-slate-50 hover:bg-slate-100 border-slate-200'}">
                         <div class="flex justify-between items-start">
                             <div>
-                                <h4 class="font-bold text-xs text-slate-900">${c.name}</h4>
-                                <p class="text-[10px] text-slate-500">${c.id} | Wali: ${c.ayah || '-'}</p>
+                                <h4 class="font-bold text-xs text-slate-900">${escapeHtml(c.name)}</h4>
+                                <p class="text-[10px] text-slate-500">${escapeHtml(c.id)} | Wali: ${escapeHtml(c.ayah || '-')}</p>
                             </div>
                             <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${statusColor}">${statusTxt}</span>
                         </div>
@@ -2977,7 +3623,7 @@
             setVal('asesmenRecommendation', candidate.recommendation, 'Lulus');
         }
 
-        function handleAsesmenSubmit(e) {
+        async function handleAsesmenSubmit(e) {
             e.preventDefault();
             const candidate = applicantsData.find(a => a.id === selectedAsesmenCandidateId);
             if (!candidate) return;
@@ -2987,8 +3633,20 @@
             const h = parseInt(document.getElementById('scoreHijaiyah').value) || 0;
             const k = parseInt(document.getElementById('scoreKomitmen').value) || 0;
             const s = parseInt(document.getElementById('scoreKesepahaman').value) || 0;
-
             const avg = Math.round((m + b + h + k + s) / 5);
+
+            const prevSnapshot = {
+                scoreMotorik: candidate.scoreMotorik,
+                scoreBahasa: candidate.scoreBahasa,
+                scoreHijaiyah: candidate.scoreHijaiyah,
+                scoreJilid: candidate.scoreJilid,
+                scoreKomitmen: candidate.scoreKomitmen,
+                scoreKesepahaman: candidate.scoreKesepahaman,
+                totalScore: candidate.totalScore,
+                asesmenNotes: candidate.asesmenNotes,
+                recommendation: candidate.recommendation,
+                scoreCompleted: candidate.scoreCompleted
+            };
 
             candidate.scoreMotorik = m;
             candidate.scoreBahasa = b;
@@ -3001,7 +3659,11 @@
             candidate.recommendation = document.getElementById('asesmenRecommendation').value;
             candidate.scoreCompleted = true;
 
-            saveApplicantToFirestore(candidate);
+            const saved = await saveApplicantToFirestore(candidate);
+            if (!saved) {
+                Object.assign(candidate, prevSnapshot);
+                return;
+            }
             renderAsesmenCandidates();
             showToast(`Hasil asesmen untuk ${candidate.name} berhasil disimpan! Skor: ${avg}`);
         }
@@ -3036,34 +3698,34 @@
 
                     <div class="text-center space-y-1">
                         <h2 class="text-base font-black uppercase tracking-wider text-slate-900 underline">KARTU TANDA PESERTA OBSERVASI & WAWANCARA</h2>
-                        <p class="text-xs font-semibold text-slate-600">PMBM TAHUN AJARAN 2027/2028 - ${activeWave ? activeWave.name : 'Gelombang 1'}</p>
+                        <p class="text-xs font-semibold text-slate-600">PMBM TAHUN AJARAN 2027/2028 - ${escapeHtml(activeWave ? activeWave.name : 'Gelombang 1')}</p>
                     </div>
 
                     <div class="grid grid-cols-12 gap-4 text-xs pt-2">
                         <div class="col-span-8 space-y-2">
                             <table class="w-full text-left font-medium">
-                                <tr><td class="w-36 py-1 text-slate-500 font-semibold">NO. REGISTRASI</td><td class="font-mono font-black text-emerald-800">: ${app.id}</td></tr>
-                                <tr><td class="py-1 text-slate-500 font-semibold">NAMA CALON MURID</td><td class="font-bold text-slate-900">: ${app.name}</td></tr>
-                                <tr><td class="py-1 text-slate-500 font-semibold">NIK SISWA</td><td class="font-mono font-semibold text-slate-800">: ${app.nik || '-'}</td></tr>
-                                <tr><td class="py-1 text-slate-500 font-semibold">JENIS KELAMIN</td><td class="text-slate-800">: ${app.gender || 'Laki-laki'}</td></tr>
-                                <tr><td class="py-1 text-slate-500 font-semibold">ASAL SEKOLAH</td><td class="text-slate-800">: ${app.sekolahAsal || '-'}</td></tr>
-                                <tr><td class="py-1 text-slate-500 font-semibold">NAMA ORANG TUA / WALI</td><td class="text-slate-800">: ${app.ayah || '-'}</td></tr>
-                                <tr><td class="py-1 text-slate-500 font-semibold">NO. WHATSAPP WALI</td><td class="text-slate-800">: ${app.wa || '-'}</td></tr>
+                                <tr><td class="w-36 py-1 text-slate-500 font-semibold">NO. REGISTRASI</td><td class="font-mono font-black text-emerald-800">: ${escapeHtml(app.id)}</td></tr>
+                                <tr><td class="py-1 text-slate-500 font-semibold">NAMA CALON MURID</td><td class="font-bold text-slate-900">: ${escapeHtml(app.name)}</td></tr>
+                                <tr><td class="py-1 text-slate-500 font-semibold">NIK SISWA</td><td class="font-mono font-semibold text-slate-800">: ${escapeHtml(app.nik || '-')}</td></tr>
+                                <tr><td class="py-1 text-slate-500 font-semibold">JENIS KELAMIN</td><td class="text-slate-800">: ${escapeHtml(app.gender || 'Laki-laki')}</td></tr>
+                                <tr><td class="py-1 text-slate-500 font-semibold">ASAL SEKOLAH</td><td class="text-slate-800">: ${escapeHtml(app.sekolahAsal || '-')}</td></tr>
+                                <tr><td class="py-1 text-slate-500 font-semibold">NAMA ORANG TUA / WALI</td><td class="text-slate-800">: ${escapeHtml(app.ayah || '-')}</td></tr>
+                                <tr><td class="py-1 text-slate-500 font-semibold">NO. WHATSAPP WALI</td><td class="text-slate-800">: ${escapeHtml(app.wa || '-')}</td></tr>
                             </table>
                         </div>
                         <div class="col-span-4 flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-3 bg-slate-50 text-center">
                             <span class="text-[10px] font-bold text-slate-400 mb-1">PAS FOTO 3X4</span>
                             <div class="w-20 h-24 border border-slate-300 rounded bg-white flex items-center justify-center text-slate-300 text-xs">Foto</div>
-                            <span class="text-[9px] text-slate-400 mt-2 font-mono">${app.id}</span>
+                            <span class="text-[9px] text-slate-400 mt-2 font-mono">${escapeHtml(app.id)}</span>
                         </div>
                     </div>
 
                     <div class="p-3.5 bg-emerald-50/70 border border-emerald-300 rounded-xl text-xs space-y-1">
                         <span class="font-bold text-emerald-900 uppercase text-[10px] tracking-wider block">JADWAL & TEMPAT PELAKSANAAN:</span>
                         <div class="grid grid-cols-3 gap-2 text-slate-800 font-semibold pt-1">
-                            <div><span class="text-slate-500 block text-[10px]">Hari, Tanggal:</span> ${app.scheduleDate ? formatDateReadable(app.scheduleDate) : 'Menunggu Jadwal'}</div>
-                            <div><span class="text-slate-500 block text-[10px]">Waktu / Sesi:</span> ${app.scheduleTime || '08:30 WITA'}</div>
-                            <div><span class="text-slate-500 block text-[10px]">Ruangan:</span> ${app.scheduleLoc || 'Aula Utama MI Al-Irsyad'}</div>
+                            <div><span class="text-slate-500 block text-[10px]">Hari, Tanggal:</span> ${app.scheduleDate ? escapeHtml(formatDateReadable(app.scheduleDate)) : 'Menunggu Jadwal'}</div>
+                            <div><span class="text-slate-500 block text-[10px]">Waktu / Sesi:</span> ${escapeHtml(app.scheduleTime || '08:30 WITA')}</div>
+                            <div><span class="text-slate-500 block text-[10px]">Ruangan:</span> ${escapeHtml(app.scheduleLoc || 'Aula Utama MI Al-Irsyad')}</div>
                         </div>
                     </div>
 
@@ -3103,7 +3765,7 @@
 
                     <div class="text-center space-y-1">
                         <h2 class="text-lg font-black uppercase tracking-wider text-slate-900 underline">SURAT KETERANGAN LULUS (SKL)</h2>
-                        <p class="text-xs font-mono text-slate-600">Nomor: PMBM/MI-ALIRSYAD/2027/${app.id.replace('PMBM-2027-', '')}</p>
+                        <p class="text-xs font-mono text-slate-600">Nomor: PMBM/MI-ALIRSYAD/2027/${escapeHtml(String(app.id || '').replace('PMBM-2027-', ''))}</p>
                     </div>
 
                     <p class="text-xs leading-relaxed text-justify text-slate-800">
@@ -3111,17 +3773,17 @@
                     </p>
 
                     <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-xs">
-                        <div class="grid grid-cols-3"><span class="text-slate-500 font-semibold">Nama Calon Murid</span><span class="col-span-2 font-black text-slate-900">: ${app.name}</span></div>
-                        <div class="grid grid-cols-3"><span class="text-slate-500 font-semibold">Nomor Registrasi</span><span class="col-span-2 font-mono font-bold text-emerald-800">: ${app.id}</span></div>
-                        <div class="grid grid-cols-3"><span class="text-slate-500 font-semibold">NIK Siswa</span><span class="col-span-2 font-mono text-slate-800">: ${app.nik || '-'}</span></div>
-                        <div class="grid grid-cols-3"><span class="text-slate-500 font-semibold">Nama Orang Tua / Wali</span><span class="col-span-2 font-semibold text-slate-800">: ${app.ayah || '-'}</span></div>
-                        <div class="grid grid-cols-3"><span class="text-slate-500 font-semibold">Penempatan Jilid Tartili</span><span class="col-span-2 font-bold text-emerald-700">: ${app.scoreJilid || 'Tartili Jilid 3'}</span></div>
+                        <div class="grid grid-cols-3"><span class="text-slate-500 font-semibold">Nama Calon Murid</span><span class="col-span-2 font-black text-slate-900">: ${escapeHtml(app.name)}</span></div>
+                        <div class="grid grid-cols-3"><span class="text-slate-500 font-semibold">Nomor Registrasi</span><span class="col-span-2 font-mono font-bold text-emerald-800">: ${escapeHtml(app.id)}</span></div>
+                        <div class="grid grid-cols-3"><span class="text-slate-500 font-semibold">NIK Siswa</span><span class="col-span-2 font-mono text-slate-800">: ${escapeHtml(app.nik || '-')}</span></div>
+                        <div class="grid grid-cols-3"><span class="text-slate-500 font-semibold">Nama Orang Tua / Wali</span><span class="col-span-2 font-semibold text-slate-800">: ${escapeHtml(app.ayah || '-')}</span></div>
+                        <div class="grid grid-cols-3"><span class="text-slate-500 font-semibold">Penempatan Jilid Tartili</span><span class="col-span-2 font-bold text-emerald-700">: ${escapeHtml(app.scoreJilid || 'Tartili Jilid 3')}</span></div>
                     </div>
 
                     <div class="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-center space-y-1">
                         <span class="text-xs font-bold text-slate-500 uppercase tracking-widest block">DENGAN INI DINYATAKAN:</span>
                         <h3 class="text-xl font-black text-emerald-700 tracking-wider">LULUS SELEKSI PMBM 2027/2028</h3>
-                        <p class="text-[11px] text-emerald-800 font-medium">Nilai Total: ${app.totalScore || 92} / 100 (${app.recommendation || 'Sangat Direkomendasikan'})</p>
+                        <p class="text-[11px] text-emerald-800 font-medium">Nilai Total: ${escapeHtml(app.totalScore ?? 92)} / 100 (${escapeHtml(app.recommendation || 'Sangat Direkomendasikan')})</p>
                     </div>
 
                     <div class="grid grid-cols-2 gap-4 pt-4 text-xs">
@@ -3156,44 +3818,94 @@
         // ==========================================================
         // 9. PERSISTENSI FIRESTORE & INISIALISASI HALAMAN
         // ==========================================================
-        function saveApplicantToFirestore(applicant) {
-            if (window.is_preview || !window.db || !window.setDoc || !window.doc) return;
+        async function saveApplicantToFirestore(applicant) {
+            if (window.is_preview) return true;
+            if (!window.db || !window.setDoc || !window.doc) {
+                showToast("Koneksi database belum siap. Coba lagi.", "error");
+                return false;
+            }
+            if (estimateDocBytes(applicant) > 920 * 1024) {
+                showToast("Total ukuran data & berkas melebihi batas 1MB server. Kompres ulang berkas.", "error");
+                return false;
+            }
             try {
-                window.setDoc(window.doc(window.db, "applicants", applicant.id), applicant, { merge: true })
-                    .catch(e => console.warn("Firestore save error:", e));
+                await window.setDoc(window.doc(window.db, "applicants", applicant.id), applicant, { merge: true });
+                return true;
             } catch (err) {
-                console.warn("Firestore error:", err);
+                console.error("Firestore save error:", err);
+                showToast("Gagal menyimpan ke server. Periksa koneksi atau izin akses.", "error");
+                return false;
             }
         }
 
-        function saveSettingsToFirestore() {
-            if (window.is_preview || !window.db || !window.setDoc || !window.doc) return;
+        async function saveSettingsToFirestore() {
+            if (window.is_preview) return true;
+            if (!window.db || !window.setDoc || !window.doc) return false;
             try {
-                window.setDoc(window.doc(window.db, "settings", "config"), {
+                await window.setDoc(window.doc(window.db, "settings", "config"), {
                     waves: wavesList,
                     bank: bankSettings,
-                    globalCounter: globalCounter
-                }, { merge: true }).catch(console.warn);
+                    globalCounter: globalCounter,
+                    waveCounts: waveCounts
+                }, { merge: true });
+                return true;
             } catch (err) {
-                console.warn(err);
+                console.error("Settings save error:", err);
+                showToast("Gagal menyimpan pengaturan ke server.", "error");
+                return false;
             }
         }
 
         window.addEventListener('DOMContentLoaded', () => {
             if (window.lucide) lucide.createIcons();
+            localStorage.removeItem('pmbm_currentRole');
+            localStorage.removeItem('pmbm_userId');
             updateDemoVisibility();
             initRealtimeSync();
 
-            // Membaca sesi view terakhir agar tidak hilang saat refresh (Anti-Refresh Loss)
-            const savedRole = localStorage.getItem('pmbm_currentRole');
-            const savedUserId = localStorage.getItem('pmbm_userId');
-
-            if (savedRole && savedRole !== 'LOGIN') {
-                if (savedUserId) loggedInUserId = savedUserId;
-                switchView(savedRole);
-            } else {
+            if (window.is_preview || !window.auth || !window.onAuthStateChanged) {
                 switchView('LOGIN');
+                return;
             }
+
+            window.onAuthStateChanged(window.auth, async (fbUser) => {
+                if (fbUser) {
+                    try {
+                        const userDocSnap = await window.getDoc(window.doc(window.db, "users", fbUser.uid));
+                        const role = userDocSnap.exists() ? userDocSnap.data().role : null;
+                        if (role === 'ADMIN' || role === 'ASESMEN') {
+                            staffVerifiedRole = role;
+                            startStaffApplicantsSync();
+                            switchView(role);
+                            return;
+                        }
+                        await window.signOut(window.auth).catch(() => {});
+                    } catch (err) {
+                        console.warn("Session verify error:", err);
+                    }
+                }
+
+                const savedUserId = sessionStorage.getItem('pmbm_userId');
+                const savedWa = sessionStorage.getItem('pmbm_userWa');
+                if (savedUserId && savedWa && window.db) {
+                    try {
+                        const snap = await window.getDoc(window.doc(window.db, "applicants", savedUserId));
+                        if (snap.exists() && normalizePhone(snap.data().wa) === savedWa) {
+                            staffVerifiedRole = null;
+                            loggedInUserId = savedUserId;
+                            applicantsData = [snap.data()];
+                            startSingleUserSync(savedUserId);
+                            switchView('USER');
+                            return;
+                        }
+                    } catch (err) {
+                        console.warn("User session restore warning:", err);
+                    }
+                    sessionStorage.removeItem('pmbm_userId');
+                    sessionStorage.removeItem('pmbm_userWa');
+                }
+                switchView('LOGIN');
+            });
         });
     </script>
 </body>
