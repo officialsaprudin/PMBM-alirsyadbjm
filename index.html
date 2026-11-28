@@ -4618,11 +4618,15 @@
 
                 const scoreDisplay = (app.totalScore !== undefined && app.totalScore !== null) ? escapeHtml(app.totalScore) : '-';
                 const hasPartialScore = [app.scoreMotorik, app.scoreBahasa, app.scoreHijaiyah].some(v => v !== undefined && v !== null && v !== '') || Boolean(app.scoreKomitmen || app.scoreKesepahaman);
-                const scoreTag = app.scoreCompleted ? 
-                    `<div class="text-right lg:text-left"><span class="font-black text-emerald-700">${scoreDisplay}</span> <span class="text-[10px] text-slate-500">(${escapeHtml(app.recommendation || tr('Lulus', 'Pass'))})</span></div>` : 
-                    (hasPartialScore
-                        ? `<div class="text-right lg:text-left"><span class="font-black text-amber-700">${scoreDisplay}</span> <span class="text-[10px] text-slate-500">(${tr('Proses', 'In Progress')})</span></div>`
-                        : `<span class="text-slate-400 italic text-[11px]">${tr('Belum Diuji', 'Not Tested')}</span>`);
+                const fmtPart = (v) => (v !== undefined && v !== null && v !== '') ? escapeHtml(v) : '-';
+                const wawMark = (app.scoreKomitmen && app.scoreKesepahaman) ? '✓' : ((app.scoreKomitmen || app.scoreKesepahaman) ? '½' : '-');
+                const scoreSub = `Num:${fmtPart(app.scoreMotorik)} · Lit:${fmtPart(app.scoreBahasa)} · Hij:${fmtPart(app.scoreHijaiyah)} · Waw:${wawMark}`;
+                const scoreTag = (app.scoreCompleted || hasPartialScore)
+                    ? `<button type="button" onclick="openScoreDetailModal('${safeId}')" title="${tr('Lihat rincian nilai & wawancara', 'View assessment & interview breakdown')}" class="text-right lg:text-left hover:underline focus:outline-none">
+                           <div><span class="font-black ${app.scoreCompleted ? 'text-emerald-700' : 'text-amber-700'}">${scoreDisplay}</span> <span class="text-[10px] text-slate-500">(${app.scoreCompleted ? escapeHtml(app.recommendation || tr('Lulus', 'Pass')) : tr('Proses', 'In Progress')})</span></div>
+                           <div class="text-[10px] font-mono text-slate-500 mt-0.5">${scoreSub}</div>
+                       </button>`
+                    : `<span class="text-slate-400 italic text-[11px]">${tr('Belum Diuji', 'Not Tested')}</span>`;
 
                 const statusLabels = {
                     'MENUNGGU': tr('⏳ Menunggu', '⏳ Pending'),
@@ -4720,7 +4724,7 @@
             if (!user) return;
             const prev = user.finalStatus;
             user.finalStatus = newStatus;
-            const saved = await saveApplicantToFirestore(user);
+            const saved = await saveApplicantToFirestore(user, { finalStatus: newStatus });
             if (!saved) {
                 user.finalStatus = prev;
                 renderAdminTable();
@@ -4740,7 +4744,7 @@
             user.waveId = targetWave.id;
             user.waveName = targetWave.name;
 
-            const saved = await saveApplicantToFirestore(user);
+            const saved = await saveApplicantToFirestore(user, { waveId: user.waveId, waveName: user.waveName });
             if (!saved) {
                 user.waveId = prevWaveId;
                 user.waveName = prevWaveName;
@@ -4783,18 +4787,12 @@
                 paymentRejected: user.paymentRejected
             };
 
-            if (isApproved) {
-                user.paymentStatus = 'VERIFIED';
-                user.paymentRejected = false;
-            } else {
-                user.paymentStatus = 'UNPAID';
-                user.paymentFile = null;
-                user.paymentFileUrl = null;
-                user.paymentTime = null;
-                user.paymentRejected = true;
-            }
+            const paymentPatch = isApproved
+                ? { paymentStatus: 'VERIFIED', paymentRejected: false }
+                : { paymentStatus: 'UNPAID', paymentFile: null, paymentFileUrl: null, paymentTime: null, paymentRejected: true };
+            Object.assign(user, paymentPatch);
 
-            const saved = await saveApplicantToFirestore(user);
+            const saved = await saveApplicantToFirestore(user, paymentPatch);
             if (!saved) {
                 Object.assign(user, prevSnapshot);
                 return;
@@ -4830,11 +4828,14 @@
                 scheduleTime: user.scheduleTime,
                 scheduleLoc: user.scheduleLoc
             };
-            user.scheduleDate = document.getElementById('inputScheduleDate').value;
-            user.scheduleTime = document.getElementById('inputScheduleTime').value;
-            user.scheduleLoc = document.getElementById('inputScheduleLoc').value;
+            const schedulePatch = {
+                scheduleDate: document.getElementById('inputScheduleDate').value,
+                scheduleTime: document.getElementById('inputScheduleTime').value,
+                scheduleLoc: document.getElementById('inputScheduleLoc').value
+            };
+            Object.assign(user, schedulePatch);
 
-            const saved = await saveApplicantToFirestore(user);
+            const saved = await saveApplicantToFirestore(user, schedulePatch);
             if (!saved) {
                 Object.assign(user, prev);
                 return;
@@ -4883,15 +4884,71 @@
             showToast("Data pendaftar berhasil dihapus permanen.");
         }
 
-        function openFormDetailModal(applicantId) {
+        function buildScoreDetailHtml(user, asSectionD = false) {
+            const fmtScore = (val, max) => (val !== undefined && val !== null && val !== '') ? `${escapeHtml(val)} / ${max}` : '-';
+            return `
+                <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                    <span class="font-bold text-slate-800 uppercase text-[10px] tracking-wider block">${asSectionD ? tr('D. Hasil Asesmen & Wawancara', 'D. Assessment & Interview Results') : tr('1. Observasi Kemampuan Calon Murid', '1. Student Ability Observation')}</span>
+                    <div class="grid grid-cols-2 gap-2 text-[11px]">
+                        <div><span class="text-slate-400">${tr('Numerasi:', 'Numeracy:')}</span> <strong class="text-slate-800">${fmtScore(user.scoreMotorik, 30)}</strong></div>
+                        <div><span class="text-slate-400">${tr('Literasi:', 'Literacy:')}</span> <strong class="text-slate-800">${fmtScore(user.scoreBahasa, 30)}</strong></div>
+                        <div><span class="text-slate-400">${tr('Hijaiyah:', 'Hijaiyah:')}</span> <strong class="text-slate-800">${fmtScore(user.scoreHijaiyah, 40)}</strong></div>
+                        <div><span class="text-slate-400">${tr('Total Skor:', 'Total Score:')}</span> <strong class="text-emerald-700">${fmtScore(user.totalScore, 100)}</strong></div>
+                        <div class="col-span-2"><span class="text-slate-400">${tr('Jilid / Tartili:', 'Iqro / Tartili:')}</span> <strong>${escapeHtml(user.scoreJilid || '-')}</strong></div>
+                    </div>
+                </div>
+                <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                    <span class="font-bold text-slate-800 uppercase text-[10px] tracking-wider block">${asSectionD ? tr('Wawancara Orang Tua & Rekomendasi', 'Parent Interview & Recommendation') : tr('2. Wawancara Orang Tua & Rekomendasi', '2. Parent Interview & Recommendation')}</span>
+                    <div class="space-y-1.5 text-[11px]">
+                        <div><span class="text-slate-400">${tr('Komitmen Pendampingan:', 'Learning Commitment:')}</span> <strong>${escapeHtml(user.scoreKomitmen || '-')}</strong></div>
+                        <div><span class="text-slate-400">${tr('Kesepahaman Program:', 'Program Alignment:')}</span> <strong>${escapeHtml(user.scoreKesepahaman || '-')}</strong></div>
+                        <div><span class="text-slate-400">${tr('Rekomendasi Evaluator:', 'Recommendation:')}</span> <strong class="text-emerald-700">${escapeHtml(user.recommendation || '-')}</strong></div>
+                        <div><span class="text-slate-400">${tr('Catatan Evaluator:', 'Evaluator Notes:')}</span> <strong>${escapeHtml(user.asesmenNotes || '-')}</strong></div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function openScoreDetailModal(applicantId) {
             const user = applicantsData.find(a => a.id === applicantId);
             if (!user) return;
 
-            const modal = document.getElementById('modalFormDetail');
+            const titleEl = document.getElementById('modalFormDetailTitle');
             const subTitle = document.getElementById('formDetailSubTitle');
             const badge = document.getElementById('formDetailStatusBadge');
             const content = document.getElementById('formDetailContent');
 
+            if (titleEl) titleEl.innerText = tr('Rincian Nilai & Wawancara', 'Assessment & Interview Details');
+            if (subTitle) subTitle.innerText = `${user.name} (${user.id})`;
+            if (badge) {
+                const hasPartial = [user.scoreMotorik, user.scoreBahasa, user.scoreHijaiyah].some(v => v !== undefined && v !== null && v !== '') || Boolean(user.scoreKomitmen || user.scoreKesepahaman);
+                if (user.scoreCompleted) {
+                    badge.className = "text-xs font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800";
+                    badge.innerText = tr(`✓ Lengkap (${user.totalScore ?? '-'})`, `✓ Complete (${user.totalScore ?? '-'})`);
+                } else if (hasPartial) {
+                    badge.className = "text-xs font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-800";
+                    badge.innerText = tr("⏳ Dalam Proses", "⏳ In Progress");
+                } else {
+                    badge.className = "text-xs font-bold px-3 py-1 rounded-full bg-slate-100 text-slate-600";
+                    badge.innerText = tr("Belum Diuji", "Not Tested");
+                }
+            }
+            if (content) content.innerHTML = buildScoreDetailHtml(user, false);
+
+            openModal('modalFormDetail');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function openFormDetailModal(applicantId) {
+            const user = applicantsData.find(a => a.id === applicantId);
+            if (!user) return;
+
+            const titleEl = document.getElementById('modalFormDetailTitle');
+            const subTitle = document.getElementById('formDetailSubTitle');
+            const badge = document.getElementById('formDetailStatusBadge');
+            const content = document.getElementById('formDetailContent');
+
+            if (titleEl) titleEl.innerText = tr('Detail Isian Formulir Murid', 'Applicant Form Details');
             if (subTitle) subTitle.innerText = `${user.name} (${user.id})`;
             if (badge) {
                 if (user.formCompleted) {
@@ -4950,6 +5007,8 @@
                             ${user.abkSuratBase64 ? `<button type="button" onclick="previewApplicantFile('${safeId}', 'abkSuratBase64')" class="pmbm-touch-target px-3 py-1.5 bg-white border border-amber-300 rounded-lg text-amber-800 font-bold hover:bg-amber-50 flex items-center gap-1"><i data-lucide="file" class="w-3.5 h-3.5"></i> ${tr('Lihat Medis', 'View Medical')}</button>` : ''}
                         </div>
                     </div>
+
+                    ${buildScoreDetailHtml(user, true)}
                 `;
             }
 
