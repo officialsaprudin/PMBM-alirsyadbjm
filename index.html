@@ -1425,9 +1425,10 @@
                     <button type="button" onclick="openGelombangModal()" class="pmbm-touch-target flex-1 sm:flex-none px-4 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition flex items-center justify-center gap-1.5">
                         <i data-lucide="settings" class="w-4 h-4"></i> <span data-i18n="admin.manageWaves">Kelola Gelombang</span>
                     </button>
-                    <button type="button" onclick="exportDataToXLSX()" class="pmbm-touch-target flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition flex items-center justify-center gap-1.5">
-                        <i data-lucide="download" class="w-4 h-4"></i> <span data-i18n="admin.exportExcel">Export Excel (.xlsx)</span>
+                    <button type="button" popovertarget="exportXlsxPopover" class="pmbm-touch-target flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition flex items-center justify-center gap-1.5">
+                        <i data-lucide="download" class="w-4 h-4"></i> <span data-i18n="admin.exportExcel">Export Excel (.xlsx)</span> <i data-lucide="chevron-down" class="w-3.5 h-3.5 opacity-90"></i>
                     </button>
+                    <div id="exportXlsxPopover" popover="auto" class="action-popover-panel"></div>
                 </div>
             </div>
 
@@ -2502,16 +2503,18 @@
             if (lang === 'en') {
                 if (status === 'LULUS') return 'Passed';
                 if (status === 'TIDAK LULUS') return 'Not Passed';
+                if (status === 'MENGUNDURKAN DIRI') return 'Withdrawn';
                 if (isRetestFinalStatus(status)) return 'Not Passed (Retest Next Wave)';
                 return 'Pending';
             }
             if (status === 'LULUS') return 'Lulus';
             if (status === 'TIDAK LULUS') return 'Tidak Lulus';
+            if (status === 'MENGUNDURKAN DIRI') return 'Mengundurkan Diri';
             if (isRetestFinalStatus(status)) return 'Tidak Lulus (Tes Ulang Gel. Berikutnya)';
             return 'Menunggu';
         }
 
-        function buildApplicantsXlsxBytes(applicants, waves) {
+        function buildApplicantsXlsxBytes(applicants, waves, scopeLabel = '') {
             const list = Array.isArray(applicants) ? applicants : [];
             const waveList = Array.isArray(waves) ? waves : [];
             const headers = [
@@ -2549,7 +2552,8 @@
             rowsXml.push(`<row r="1" ht="28" customHeight="1">${titleCells.join('')}</row>`);
 
             // Baris 2: Info Export
-            const subtitle = `Tanggal Export: ${formatDateLongId(getTodayLocalISO())}  |  Total Pendaftar: ${list.length}  |  Terverifikasi: ${verifiedCount}  |  Lulus: ${passedCount}`;
+            const scopePrefix = scopeLabel ? `Gelombang: ${sanitizeExcelText(scopeLabel)}  |  ` : '';
+            const subtitle = `${scopePrefix}Tanggal Export: ${formatDateLongId(getTodayLocalISO())}  |  Total Pendaftar: ${list.length}  |  Terverifikasi: ${verifiedCount}  |  Lulus: ${passedCount}`;
             const subCells = [strCell('A2', subtitle, 2)];
             for (let c = 1; c < headers.length; c++) subCells.push(strCell(`${xlsxColLetter(c)}2`, '', 2));
             rowsXml.push(`<row r="2" ht="19" customHeight="1">${subCells.join('')}</row>`);
@@ -2598,7 +2602,7 @@
                 const finalLabel = formatFinalStatusLabel(a.finalStatus, 'id');
                 let finalStyle = 9;
                 if (a.finalStatus === 'LULUS') finalStyle = 8;
-                else if (a.finalStatus === 'TIDAK LULUS') finalStyle = 10;
+                else if (a.finalStatus === 'TIDAK LULUS' || a.finalStatus === 'MENGUNDURKAN DIRI') finalStyle = 10;
 
                 const rowVals = [
                     index + 1,
@@ -3601,6 +3605,7 @@
                 adminWaveSelect.innerHTML = `<option value="ALL">${tr('Semua Gelombang', 'All Waves')}</option>` + 
                     wavesList.map(w => `<option value="${escapeHtml(w.id)}" ${curVal === w.id ? 'selected' : ''}>${escapeHtml(w.name)} (${escapeHtml(w.status)})</option>`).join('');
             }
+            renderExportWaveMenu();
         }
 
         // ==========================================================
@@ -4308,6 +4313,9 @@
                 if (isRetestFinalStatus(user.finalStatus)) {
                     if (step5Badge) { step5Badge.className = "w-7 h-7 rounded-full bg-amber-400 text-slate-900 font-bold flex items-center justify-center text-xs mb-1.5"; step5Badge.innerText = "↻"; }
                     if (step5Sub) step5Sub.innerText = tr("Bisa Tes Ulang", "Retest Eligible");
+                } else if (user.finalStatus === 'MENGUNDURKAN DIRI') {
+                    if (step5Badge) { step5Badge.className = "w-7 h-7 rounded-full bg-slate-400 text-white font-bold flex items-center justify-center text-xs mb-1.5"; step5Badge.innerText = "↩"; }
+                    if (step5Sub) step5Sub.innerText = formatFinalStatusLabel(user.finalStatus);
                 } else {
                     if (step5Badge) { step5Badge.className = doneBadgeCls; step5Badge.innerText = "★"; }
                     if (step5Sub) step5Sub.innerText = formatFinalStatusLabel(user.finalStatus);
@@ -4392,6 +4400,13 @@
                             <i data-lucide="refresh-cw" class="w-8 h-8 text-amber-600 mx-auto"></i>
                             <h4 class="font-black text-sm text-amber-800">${tr('BELUM LULUS — BISA TES ULANG GELOMBANG BERIKUTNYA', 'NOT PASSED — ELIGIBLE FOR NEXT WAVE RETEST')}</h4>
                             <p class="text-[11px] text-amber-700 leading-relaxed">${tr('Ananda belum lulus pada gelombang ini, namun masih diberikan kesempatan untuk mengikuti tes ulang pada gelombang berikutnya (mis. Gelombang 2). Silakan pantau informasi &amp; jadwal asesmen terbaru dari panitia.', 'The student did not pass in this wave, but is eligible to retake the assessment in the next wave (e.g. Wave 2). Please monitor the latest schedule &amp; updates from the committee.')}</p>
+                        `;
+                    } else if (user.finalStatus === 'MENGUNDURKAN DIRI') {
+                        resContent.className = "text-center p-4 rounded-xl bg-slate-100 border border-slate-300 text-slate-800 space-y-2";
+                        resContent.innerHTML = `
+                            <i data-lucide="undo-2" class="w-8 h-8 text-slate-600 mx-auto"></i>
+                            <h4 class="font-black text-sm text-slate-800">${tr('STATUS: MENGUNDURKAN DIRI', 'STATUS: WITHDRAWN')}</h4>
+                            <p class="text-[11px] text-slate-600">${tr('Pendaftaran atas nama Ananda telah dicatat mengundurkan diri dari proses PMBM Tahun Ajaran 2027/2028.', 'This application has been recorded as withdrawn from PMBM Academic Year 2027/2028.')}</p>
                         `;
                     } else {
                         resContent.className = "text-center p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 space-y-2";
@@ -4533,14 +4548,16 @@
                 a.scheduleDate && 
                 String(a.scheduleDate).trim() !== '' && 
                 a.finalStatus !== 'LULUS' && 
-                a.finalStatus !== 'TIDAK LULUS'
+                a.finalStatus !== 'TIDAK LULUS' && 
+                a.finalStatus !== 'MENGUNDURKAN DIRI'
             );
 
             const waitingSchedule = applicantsData.filter(a => 
                 a.paymentStatus === 'VERIFIED' && 
                 (!a.scheduleDate || String(a.scheduleDate).trim() === '') && 
                 a.finalStatus !== 'LULUS' && 
-                a.finalStatus !== 'TIDAK LULUS'
+                a.finalStatus !== 'TIDAK LULUS' && 
+                a.finalStatus !== 'MENGUNDURKAN DIRI'
             );
 
             if (statTotal) statTotal.innerText = applicantsData.length;
@@ -4632,7 +4649,8 @@
                     'MENUNGGU': tr('⏳ Menunggu', '⏳ Pending'),
                     'LULUS': tr('✓ Lulus', '✓ Passed'),
                     'TIDAK LULUS - TES ULANG': tr('↻ Tidak Lulus (Bisa Tes Ulang)', '↻ Not Passed (Retest Eligible)'),
-                    'TIDAK LULUS': tr('✗ Tidak Lulus', '✗ Not Passed')
+                    'TIDAK LULUS': tr('✗ Tidak Lulus', '✗ Not Passed'),
+                    'MENGUNDURKAN DIRI': tr('↩ Mengundurkan Diri', '↩ Withdrawn')
                 };
                 const statusOptions = Object.entries(statusLabels).map(([st, label]) => {
                     const isSelected = app.finalStatus === st || (st === 'TIDAK LULUS - TES ULANG' && isRetestFinalStatus(app.finalStatus));
@@ -4709,6 +4727,7 @@
                 `;
             }).join('');
 
+            renderExportWaveMenu();
             if (window.lucide) lucide.createIcons();
         }
 
@@ -5016,24 +5035,67 @@
             if (window.lucide) lucide.createIcons();
         }
 
-        function exportDataToXLSX() {
+        function renderExportWaveMenu() {
+            const panel = document.getElementById('exportXlsxPopover');
+            if (!panel) return;
+
+            const totalAll = Array.isArray(applicantsData) ? applicantsData.length : 0;
+            const waveButtons = wavesList.map(w => {
+                const count = (applicantsData || []).filter(a => a && a.waveId === w.id).length;
+                const safeWaveId = escapeHtml(w.id);
+                return `<button type="button" onclick="closeActionPopover('exportXlsxPopover'); exportDataToXLSX('${safeWaveId}')" class="action-popover-item justify-between">
+                            <span class="truncate">${escapeHtml(w.name)}</span>
+                            <span class="text-[11px] font-bold text-slate-500 shrink-0">(${count})</span>
+                        </button>`;
+            }).join('');
+
+            panel.innerHTML = `
+                <button type="button" onclick="closeActionPopover('exportXlsxPopover'); exportDataToXLSX('ALL')" class="action-popover-item justify-between font-bold">
+                    <span>${tr('Semua Gelombang', 'All Waves')}</span>
+                    <span class="text-[11px] text-emerald-700 shrink-0">(${totalAll})</span>
+                </button>
+                ${waveButtons ? `<hr class="my-1 border-slate-200">${waveButtons}` : ''}
+            `;
+        }
+
+        function exportDataToXLSX(waveId = 'ALL') {
             if (!applicantsData || applicantsData.length === 0) {
-                showToast("Belum ada data pendaftar untuk diekspor.", "warning");
+                showToast(tr("Belum ada data pendaftar untuk diekspor.", "No applicant data to export yet."), "warning");
                 return;
             }
-            const bytes = buildApplicantsXlsxBytes(applicantsData, wavesList);
+            const targetWaveId = waveId || 'ALL';
+            const isAll = targetWaveId === 'ALL';
+            const targetList = isAll
+                ? applicantsData
+                : applicantsData.filter(a => a && a.waveId === targetWaveId);
+            const waveLabel = isAll
+                ? ''
+                : ((wavesList.find(w => w.id === targetWaveId)?.name) || targetWaveId);
+
+            if (targetList.length === 0) {
+                showToast(tr(`Belum ada data pendaftar pada ${waveLabel}.`, `No applicants found in ${waveLabel}.`), "warning");
+                return;
+            }
+
+            const bytes = buildApplicantsXlsxBytes(targetList, wavesList, waveLabel);
             const blob = new Blob([bytes], {
                 type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             });
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
+            const safeSlug = waveLabel.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+            const fileName = isAll
+                ? `PMBM_Data_Pendaftar_${getTodayLocalISO()}.xlsx`
+                : `PMBM_Data_Pendaftar_${safeSlug || 'Gelombang'}_${getTodayLocalISO()}.xlsx`;
             link.setAttribute("href", url);
-            link.setAttribute("download", `PMBM_Data_Pendaftar_${getTodayLocalISO()}.xlsx`);
+            link.setAttribute("download", fileName);
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
             setTimeout(() => URL.revokeObjectURL(url), 1000);
-            showToast("Data pendaftar berhasil diunduh (Excel .xlsx).");
+            showToast(isAll
+                ? tr("Data seluruh gelombang berhasil diunduh (Excel .xlsx).", "All-waves data downloaded (Excel .xlsx).")
+                : tr(`Data ${waveLabel} berhasil diunduh (Excel .xlsx).`, `${waveLabel} data downloaded (Excel .xlsx).`));
         }
 
         // ==========================================================
