@@ -1499,6 +1499,11 @@
                         </button>
                     </div>
                 </div>
+                <div class="text-xs pt-1">
+                    <label for="inputPrincipalReregNotes" data-i18n="admin.principalNotesLabel" class="block font-semibold text-slate-600 mb-1 text-[11px]">Catatan Registrasi Ulang (SKL) — 1 baris per poin</label>
+                    <textarea id="inputPrincipalReregNotes" rows="3" data-i18n-placeholder="admin.principalNotesPh" placeholder="1. Silakan melakukan konfirmasi pendaftaran ulang..." class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">1. Silakan melakukan konfirmasi pendaftaran ulang ke panitia paling lambat 7 hari setelah pengumuman.
+2. Membawa fotokopi KK dan Akta Kelahiran asli saat daftar ulang.</textarea>
+                </div>
             </div>
 
             <!-- Master Data Applicants Table -->
@@ -2180,6 +2185,8 @@
             'admin.principalRoleLabel': 'Title / Position',
             'admin.principalNameLabel': 'Principal Name *',
             'admin.principalNipLabel': 'NIP / ID (Optional)',
+            'admin.principalNotesLabel': 'Re-registration Notes (SKL) — 1 line per item',
+            'admin.principalNotesPh': 'Enter re-registration instructions (one item per line)...',
             'admin.principalSave': 'Save',
             'admin.searchPh': 'Search student name, Reg No, parent, or WA...',
             'admin.filterAll': 'All',
@@ -3115,10 +3122,12 @@
             accountNo: '7300-402-091'
         };
 
+        const DEFAULT_REREG_NOTES = '1. Silakan melakukan konfirmasi pendaftaran ulang ke panitia paling lambat 7 hari setelah pengumuman.\n2. Membawa fotokopi KK dan Akta Kelahiran asli saat daftar ulang.';
         let principalSettings = {
             title: 'Kepala Madrasah Ibtidaiyah,',
             name: 'Ustadz H. Ahmad Ridwan, M.Pd.',
-            nip: 'NIP. 19820415 200801 1 012'
+            nip: 'NIP. 19820415 200801 1 012',
+            reregNotes: DEFAULT_REREG_NOTES
         };
 
         let globalCounter = 5;
@@ -5342,12 +5351,15 @@
             setVal('inputPrincipalTitle', principalSettings.title);
             setVal('inputPrincipalName', principalSettings.name);
             setVal('inputPrincipalNip', principalSettings.nip);
+            setVal('inputPrincipalReregNotes', principalSettings.reregNotes !== undefined ? principalSettings.reregNotes : DEFAULT_REREG_NOTES);
         }
 
         async function savePrincipalSetting() {
             const title = (document.getElementById('inputPrincipalTitle')?.value ?? '').trim() || 'Kepala Madrasah Ibtidaiyah,';
             const name = (document.getElementById('inputPrincipalName')?.value ?? '').trim();
             const nip = (document.getElementById('inputPrincipalNip')?.value ?? '').trim();
+            const notesEl = document.getElementById('inputPrincipalReregNotes');
+            const reregNotes = notesEl ? String(notesEl.value ?? '').trim() : (principalSettings.reregNotes ?? DEFAULT_REREG_NOTES);
 
             if (!name) {
                 showToast(tr('Nama Kepala Sekolah wajib diisi.', 'Principal name is required.'), 'error');
@@ -5355,7 +5367,7 @@
             }
 
             const prev = { ...principalSettings };
-            principalSettings = { title, name, nip };
+            principalSettings = { title, name, nip, reregNotes };
             const saved = await saveSettingsToFirestore();
             if (!saved) {
                 principalSettings = prev;
@@ -5846,9 +5858,15 @@
 
                     <div class="grid grid-cols-2 gap-4 pt-4 text-xs">
                         <div class="text-[10px] text-slate-500 space-y-1">
-                            <p class="font-bold text-slate-700">CATATAN REGISTRASI ULANG:</p>
-                            <p>1. Silakan melakukan konfirmasi pendaftaran ulang ke panitia paling lambat 7 hari setelah pengumuman.</p>
-                            <p>2. Membawa fotokopi KK dan Akta Kelahiran asli saat daftar ulang.</p>
+                            ${(() => {
+                                const lines = String(principalSettings.reregNotes ?? DEFAULT_REREG_NOTES)
+                                    .split(/\r?\n/)
+                                    .map(l => l.trim())
+                                    .filter(Boolean);
+                                return lines.length > 0
+                                    ? `<p class="font-bold text-slate-700">CATATAN REGISTRASI ULANG:</p>${lines.map(l => `<p>${escapeHtml(l)}</p>`).join('')}`
+                                    : '';
+                            })()}
                         </div>
                         <div class="text-right space-y-12">
                             <div>
