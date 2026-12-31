@@ -797,7 +797,7 @@
 <body class="bg-slate-50 min-h-screen text-slate-800 antialiased selection:bg-emerald-500 selection:text-white">
 
     <header id="floatingNavbar" class="fixed top-[max(0.75rem,env(safe-area-inset-top))] inset-x-0 z-40 px-3 sm:px-6 pointer-events-none print:hidden flex justify-center">
-        <div id="floatingPill" class="floating-pill pointer-events-auto flex items-center justify-between md:justify-center gap-2.5 sm:gap-3 px-3 sm:px-4 py-2 max-w-[calc(100vw-1.5rem)] w-full md:w-auto">
+        <div id="floatingPill" class="floating-pill pointer-events-auto flex items-center justify-between md:justify-center gap-2 sm:gap-3 px-2.5 sm:px-4 py-2 max-w-[calc(100vw-1.5rem)] w-full md:w-auto">
             <button type="button" id="brandLogoBtn" onclick="handleBrandClick()" aria-label="Beranda PMBM Online MI Al-Irsyad" class="flex items-center justify-center rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 shrink-0">
                 <img src="https://imgh.in/host/7sfkdf" alt="Logo MI Al-Irsyad" class="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-full shrink-0">
             </button>
@@ -819,8 +819,8 @@
                     </nav>
 
                     <!-- Header Quick Stats & Active Session Info -->
-                    <div class="flex items-center gap-2 text-sm shrink-0">
-                        <div class="text-right hidden lg:block" id="headerUserDetails">
+                    <div class="flex items-center gap-1.5 sm:gap-2 text-sm shrink-0">
+                        <div class="text-right hidden" id="headerUserDetails">
                             <p id="activeUserLabel" class="font-bold text-xs text-slate-800 max-w-[140px] truncate">Belum Login</p>
                             <p id="activeRoleLabel" class="text-[11px] text-emerald-600 font-medium max-w-[140px] truncate">Silakan masuk</p>
                         </div>
@@ -841,7 +841,7 @@
                         <div class="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-sm border border-emerald-300 shrink-0" id="userAvatar">
                             ?
                         </div>
-                        <button type="button" id="logoutBtn" onclick="handleLogout()" class="pmbm-touch-target hidden px-3 py-1.5 text-xs font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-full transition flex items-center gap-1.5">
+                        <button type="button" id="logoutBtn" onclick="handleLogout()" class="pmbm-touch-target hidden w-9 h-9 sm:w-auto sm:px-3 justify-center shrink-0 text-xs font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-full transition flex items-center gap-1.5">
                             <i data-lucide="log-out" class="w-3.5 h-3.5"></i> <span data-i18n="header.logout" class="hidden sm:inline">Keluar</span>
                         </button>
                     </div>
@@ -3538,6 +3538,23 @@
             }
         }
 
+        function formatTimestampShort(ts, lang = currentLang) {
+            if (!ts) return '-';
+            try {
+                const d = typeof ts.toDate === 'function' ? ts.toDate() : new Date(ts);
+                if (Number.isNaN(d.getTime())) return String(ts);
+                return d.toLocaleString(lang === 'en' ? 'en-GB' : 'id-ID', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+            } catch (e) {
+                return String(ts);
+            }
+        }
+
         function togglePasswordVisibility(inputId, btn) {
             const input = document.getElementById(inputId);
             if (!input) return;
@@ -3708,12 +3725,18 @@
             const logoutBtn = document.getElementById('logoutBtn');
 
             if (currentRole === 'LOGIN') {
-                if (headerDetails) headerDetails.classList.add('hidden');
+                if (headerDetails) {
+                    headerDetails.classList.add('hidden');
+                    headerDetails.classList.remove('lg:block');
+                }
                 if (avatar) avatar.innerText = '?';
                 if (logoutBtn) logoutBtn.classList.add('hidden');
                 return;
             }
-            if (headerDetails) headerDetails.classList.remove('hidden');
+            if (headerDetails) {
+                headerDetails.classList.add('hidden');
+                headerDetails.classList.add('lg:block');
+            }
             if (logoutBtn) logoutBtn.classList.remove('hidden');
 
             if (currentRole === 'USER') {
@@ -4718,6 +4741,11 @@
                     printItem = `<button type="button" onclick="closeActionPopover('${popoverId}'); printKartuUjian('${safeId}')" class="action-popover-item"><i data-lucide="printer" class="w-4 h-4 shrink-0 text-blue-600"></i><span>${tr('Cetak Kartu Observasi', 'Print Observation Card')}</span></button>`;
                 }
 
+                const regTimeText = escapeHtml(formatTimestampShort(app.registeredAt));
+                const payTimeSub = app.paymentTime
+                    ? `<span class="text-[10px] text-slate-500 font-normal">${tr('Upload', 'Uploaded')}: ${escapeHtml(app.paymentTime)}</span>`
+                    : '';
+
                 return `
                     <tr class="hover:bg-slate-50/80 transition">
                         <th scope="row" class="p-3.5 font-mono font-bold text-slate-700 text-left align-top">
@@ -4727,6 +4755,7 @@
                                     ${waveOptions}
                                 </select>
                             </div>
+                            <div class="text-[10px] font-sans font-normal text-slate-500 mt-1">${tr('Daftar', 'Registered')}: ${regTimeText}</div>
                         </th>
                         <td data-label="${tr('Calon Murid', 'Student')}" class="p-3.5 text-right lg:text-left">
                             <div>
@@ -4740,7 +4769,12 @@
                                 <p class="text-[10px] text-emerald-600 font-mono">${escapeHtml(app.wa || '-')}</p>
                             </div>
                         </td>
-                        <td data-label="${tr('Status Bayar', 'Payment')}" class="p-3.5">${payTag}</td>
+                        <td data-label="${tr('Status Bayar', 'Payment')}" class="p-3.5">
+                            <div class="flex flex-col items-end lg:items-start gap-1">
+                                ${payTag}
+                                ${payTimeSub}
+                            </div>
+                        </td>
                         <td data-label="${tr('Jadwal Asesmen', 'Schedule')}" class="p-3.5">${schedTag}</td>
                         <td data-label="${tr('Nilai', 'Score')}" class="p-3.5">${scoreTag}</td>
                         <td data-label="${tr('Berkas', 'Documents')}" class="p-3.5 text-center">
